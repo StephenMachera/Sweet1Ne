@@ -6,6 +6,9 @@ import { apiFetch } from "@/lib/api";
 import { useMe } from "@/lib/use-me";
 import { Sidebar } from "@/components/staff/sidebar";
 import { AdminLoading } from "@/components/admin/admin-loading";
+import { ThemeToggle } from "@/components/admin/theme-toggle";
+import { ProfileCircle } from "@/components/admin/profile-circle";
+import { lightLook, useAdminTheme } from "@/lib/admin-theme";
 
 type Branch = { id: string; name: string; slug: string };
 
@@ -42,6 +45,7 @@ export default function BranchLayout({
   pathname === `/${branchSlug}/order` || pathname.startsWith(`/${branchSlug}/order/`);
 
   const { me, loading: meLoading } = useMe();
+  const { theme, toggle } = useAdminTheme();
   const [branch, setBranch] = useState<Branch | null>(null);
   const [checked, setChecked] = useState(false);
 
@@ -73,7 +77,7 @@ export default function BranchLayout({
 
   if (meLoading || !checked || !branch) {
     return (
-      <div className="admin-shell flex min-h-screen items-center justify-center bg-[var(--bg)]">
+      <div data-theme={theme} data-light={lightLook(theme)} className="admin-shell flex min-h-screen items-center justify-center bg-[var(--bg)]">
         <AdminLoading />
       </div>
     );
@@ -82,10 +86,16 @@ export default function BranchLayout({
   // Same grid shell as /admin — a sticky rail + a scrolling stage, not the
   // old fixed-height flex container with its own internal scroll.
   return (
-    <div className="admin-shell grid min-h-[100svh] grid-cols-1 bg-[var(--bg)] font-body text-[var(--ivory)] min-[961px]:grid-cols-[17rem_minmax(0,1fr)]">
+    <div data-theme={theme} data-light={lightLook(theme)} className="admin-shell grid min-h-[100svh] grid-cols-1 bg-[var(--bg)] font-body text-[var(--ivory)] min-[961px]:grid-cols-[17rem_minmax(0,1fr)]">
       <Sidebar variant="branch" branchName={branch.name} basePath={`/${branchSlug}`} />
       <main className="min-w-0">
-        <div className="admin-stage">{children}</div>
+        <div className="admin-stage">
+          <div className="admin-tools-corner">
+            <ThemeToggle theme={theme} onToggle={toggle} />
+            {me && <ProfileCircle me={me} />}
+          </div>
+          {children}
+        </div>
       </main>
       {/* Same portal target as /admin — pages editing something (tables,
           menu items, etc.) mount an .admin-drawer-edit here. */}

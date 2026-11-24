@@ -44,12 +44,19 @@ function effectivePrice(item: Item) {
  * Collection times in fifteen-minute steps, starting twenty minutes from now
  * — nothing is ready sooner — and stopping before the kitchen closes.
  */
-function collectionSlots(closingTime: string | null): string[] {
+function collectionSlots(closingTime: string | null, openingTime: string | null = null): string[] {
   const slots: string[] = [];
   const now = new Date();
 
   const start = new Date(now.getTime() + 20 * 60000);
   start.setMinutes(Math.ceil(start.getMinutes() / 15) * 15, 0, 0);
+  if (openingTime) {
+    // Nothing is ready before the doors open.
+    const [oh, om] = openingTime.split(":").map(Number);
+    const opens = new Date(now);
+    opens.setHours(oh, om, 0, 0);
+    if (start < opens) start.setTime(opens.getTime());
+  }
 
   const end = new Date(now);
   if (closingTime) {
@@ -143,7 +150,7 @@ export function TakeawayFlow({
   }, 0);
 
   const slots = useMemo(
-    () => (branch ? collectionSlots(branch.closing_time) : []),
+    () => (branch ? collectionSlots(branch.closing_time, branch.opening_time) : []),
     [branch]
   );
 

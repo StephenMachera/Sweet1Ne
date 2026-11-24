@@ -2,13 +2,12 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Check } from "lucide-react";
+import { Building2, ShieldCheck, Lock } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { createClient } from "@/lib/supabase/client";
 import { useMe, hasPermission } from "@/lib/use-me";
-import { SettingsSection, Toggle } from "@/components/settings/settings-shell";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Field, NumberField, SettingsPage, SettingsSection, Toggle } from "@/components/settings/settings-shell";
+import { ScrollRow } from "@/components/ui/scroll-row";
 import { AdminLoading } from "@/components/admin/admin-loading";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL!;
@@ -20,7 +19,6 @@ type TenantSettings = {
   timezone: string;
   email: string | null;
   ask_for_customer_name: boolean;
-  show_staff_names_to_customers: boolean;
   order_retention_days: number;
   allergen_notice: string | null;
   food_hygiene_rating: number | null;
@@ -28,6 +26,13 @@ type TenantSettings = {
 
 const CURRENCIES = ["GBP", "EUR", "USD"];
 const TIMEZONES = ["Europe/London", "Europe/Dublin", "UTC"];
+const HYGIENE = ["Urgent improvement", "Major improvement", "Improvement", "Generally satisfactory", "Good", "Very good"];
+
+const NAV = [
+  { id: "set-general", label: "General", icon: Building2 },
+  { id: "set-privacy", label: "Privacy", icon: Lock },
+  { id: "set-safety", label: "Safety", icon: ShieldCheck },
+];
 
 type Branch = { id: string; name: string; phone: string | null; settings?: { toast?: string } };
 type TableCounts = { total: number; attached: number };
@@ -68,14 +73,25 @@ export default function AdminSettingsPage() {
       .catch(() => setTableCounts(null));
   }, [meLoading, me, canEdit, router]);
 
+  // A key in the draft wins even when it is null, so "Not shown" really clears the rating.
   function value<K extends keyof TenantSettings>(key: K): TenantSettings[K] | undefined {
-    return (draft[key] ?? data?.[key]) as TenantSettings[K] | undefined;
+    return (key in draft ? draft[key] : data?.[key]) as TenantSettings[K] | undefined;
   }
 
   function set<K extends keyof TenantSettings>(key: K, v: TenantSettings[K]) {
     setDraft((prev) => ({ ...prev, [key]: v }));
     setSaved(false);
   }
+
+  /** Only what truly differs from what is saved. */
+  const changes = (Object.keys(draft) as (keyof TenantSettings)[]).filter(
+    (k) => data && (draft[k] ?? null) !== (data[k] ?? null),
+  );
+
+  const problems: Partial<Record<keyof TenantSettings, string>> = {};
+  if (!(value("name") ?? "").trim()) problems.name = "The company needs a name.";
+  const keep = value("order_retention_days") ?? 365;
+  if (!Number.isFinite(keep) || keep < 30 || keep > 3650) problems.order_retention_days = "Between 30 and 3650 days.";
 
   async function uploadLogo(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -103,16 +119,22 @@ export default function AdminSettingsPage() {
       setError(err instanceof Error ? err.message : "Couldn't upload that image.");
     } finally {
       setUploading(false);
+      e.target.value = "";
     }
   }
 
   async function save() {
+    if (Object.keys(problems).length > 0) {
+      setError("Fix the highlighted fields first.");
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
+      const body = Object.fromEntries(changes.map((k) => [k, draft[k]]));
       const updated = await apiFetch("/settings/tenant", {
         method: "PATCH",
-        body: JSON.stringify(draft),
+        body: JSON.stringify(body),
       });
       setData(updated);
       setDraft({});
@@ -129,236 +151,152 @@ export default function AdminSettingsPage() {
     return <AdminLoading />;
   }
 
-  const dirty = Object.keys(draft).length > 0;
+  const inGeneral = tab === "general";
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="font-display text-3xl text-[var(--ivory)] max-md:hidden">Settings</h1>
-          <p className="mt-1 text-sm text-[var(--ivory-dim)]">Company-wide configuration</p>
+    <SettingsPage
+      title="Settings"
+      subtitle="Company-wide configuration"
+      nav={inGeneral ? NAV : undefined}
+      dirtyCount={inGeneral ? changes.length : 0}
+      saving={saving}
+      saved={saved}
+      error={error}
+      onSave={save}
+      onDiscard={() => {
+        setDraft({});
+        setError(null);
+      }}
+      tabs={
+        <div className="ix-bar">
+          <ScrollRow className="od-seg no-scrollbar">
+            <button type="button" className={inGeneral ? "is-on" : undefined} onClick={() => setTab("general")}>
+              General
+            </button>
+            <button type="button" className={!inGeneral ? "is-on" : undefined} onClick={() => setTab("connections")}>
+              Connections
+            </button>
+          </ScrollRow>
         </div>
-
-        {tab === "general" && dirty && (
-          <button type="button" onClick={save} disabled={saving} className="admin-book">
-            {saving ? "Saving…" : "Save changes"}
-          </button>
-        )}
-
-        {tab === "general" && saved && (
-          <span className="inline-flex items-center gap-1.5 text-sm text-[var(--gold)]">
-            <Check size={16} />
-            Saved
-          </span>
-        )}
-      </div>
-
-      <div className="admin-cats" role="group" aria-label="Section">
-        <button
-          type="button"
-          className={tab === "general" ? "is-on" : undefined}
-          onClick={() => setTab("general")}
-        >
-          General
-        </button>
-        <button
-          type="button"
-          className={tab === "connections" ? "is-on" : undefined}
-          onClick={() => setTab("connections")}
-        >
-          Connections
-        </button>
-      </div>
-
-      {error && <p className="admin-hold mb-3 text-sm">{error}</p>}
-
-      {tab === "connections" ? (
+      }
+    >
+      {!inGeneral ? (
         <ConnectionsBoard branches={branches} tableCounts={tableCounts} email={data?.email ?? null} />
       ) : (
         <>
-      {/* General */}
-      <SettingsSection
-        tone="admin"
-        title="General"
-        description="How the company appears to staff and customers."
-      >
-        <div className="space-y-2">
-          <Label className="text-[var(--ivory)]">Logo</Label>
-          <div className="flex items-center gap-4">
-            {value("logo_url") ? (
-              <img
-                src={value("logo_url")!}
-                alt=""
-                className="h-16 w-16 rounded-full object-cover ring-2 ring-[var(--panel-2)]"
+          <SettingsSection id="set-general" icon={Building2} title="General" description="How the company appears to staff and customers.">
+            <Field label="Logo" hint="Shown on the customer menu when they scan a code.">
+              <div className="st-logo">
+                {value("logo_url") ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={value("logo_url")!} alt="" />
+                ) : (
+                  <span>{(value("name") ?? "S").charAt(0)}</span>
+                )}
+                <label htmlFor="logo" className="admin-edit" style={{ cursor: "pointer" }}>
+                  {uploading ? "Uploading…" : "Change logo"}
+                </label>
+                {value("logo_url") && (
+                  <button type="button" className="admin-edit" onClick={() => set("logo_url", null)}>
+                    Remove
+                  </button>
+                )}
+                <input id="logo" type="file" accept="image/jpeg,image/png,image/webp" onChange={uploadLogo} className="hidden" />
+              </div>
+            </Field>
+
+            <Field label="Company name" htmlFor="name" error={problems.name} hint="Shown on the customer menu and in emails.">
+              <input id="name" value={value("name") ?? ""} onChange={(e) => set("name", e.target.value)} />
+            </Field>
+
+            <div className="st-two">
+              <Field
+                label="Currency"
+                htmlFor="currency"
+                hint="Used on the customer menu and on printed bills. Some admin screens still show £."
+              >
+                <select id="currency" value={value("currency") ?? "GBP"} onChange={(e) => set("currency", e.target.value)}>
+                  {CURRENCIES.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Timezone" htmlFor="timezone" hint="Decides what counts as “today” for insights and promotion schedules.">
+                <select id="timezone" value={value("timezone") ?? "Europe/London"} onChange={(e) => set("timezone", e.target.value)}>
+                  {TIMEZONES.map((t) => (
+                    <option key={t} value={t}>
+                      {t}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            </div>
+          </SettingsSection>
+
+          <SettingsSection id="set-privacy" icon={Lock} title="Privacy" description="What you collect from customers, and how long you keep it.">
+            <Toggle
+              label="Ask customers for a name"
+              hint="Adds an optional name box when a guest places an order from the QR menu. The name shows on the kitchen and bar tickets and on the bill."
+              checked={value("ask_for_customer_name") ?? false}
+              onChange={(v) => set("ask_for_customer_name", v)}
+            />
+
+            <Field
+              label="Keep order history for"
+              htmlFor="retention"
+              error={problems.order_retention_days}
+              hint={
+                <>
+                  Recorded as your stated policy. Automatic deletion isn&apos;t running yet, so older orders are still kept.
+                  <span className="st-tag">Policy only</span>
+                </>
+              }
+            >
+              <NumberField id="retention" min={30} max={3650} unit="days" value={keep} invalid={!!problems.order_retention_days} onChange={(v) => set("order_retention_days", v)} />
+            </Field>
+          </SettingsSection>
+
+          <SettingsSection id="set-safety" icon={ShieldCheck} title="Safety & compliance" description="Shown to customers on the menu.">
+            <Field
+              label="Allergen notice"
+              htmlFor="allergen"
+              hint="Appears on every customer menu and on the website menu. Worth checking this against your current allergen policy."
+            >
+              <textarea
+                id="allergen"
+                rows={4}
+                maxLength={1000}
+                value={value("allergen_notice") ?? ""}
+                onChange={(e) => set("allergen_notice", e.target.value)}
+                placeholder="e.g. Please tell a member of staff about any allergies before ordering. Our dishes are prepared in a kitchen that handles nuts, gluten and dairy."
               />
-            ) : (
-              <span className="flex h-16 w-16 items-center justify-center rounded-full bg-[var(--gold)] text-xl font-semibold text-[#0e0e0e]">
-                {(value("name") ?? "S").charAt(0)}
-              </span>
-            )}
-            <label
-              htmlFor="logo"
-              className="cursor-pointer rounded-[3px] border border-[var(--gold-line)] bg-[#050505] px-4 py-2 text-sm text-[var(--ivory-dim)] hover:text-[var(--ivory)]"
-            >
-              {uploading ? "Uploading…" : "Change logo"}
-            </label>
-            <input
-              id="logo"
-              type="file"
-              accept="image/jpeg,image/png,image/webp"
-              onChange={uploadLogo}
-              className="hidden"
-            />
-          </div>
-          <p className="text-xs text-[var(--ivory-dim)]">
-            Shown on the customer menu when they scan a code.
-          </p>
-        </div>
+            </Field>
 
-        <div className="space-y-1">
-          <Label htmlFor="name" className="text-[var(--ivory)]">
-            Company name
-          </Label>
-          <Input
-            id="name"
-            value={value("name") ?? ""}
-            onChange={(e) => set("name", e.target.value)}
-            className="border-[var(--gold-line)] bg-[#050505] text-[var(--ivory)]"
-          />
-        </div>
-
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div className="space-y-1">
-            <Label htmlFor="currency" className="text-[var(--ivory)]">
-              Currency
-            </Label>
-            <select
-              id="currency"
-              value={value("currency") ?? "GBP"}
-              onChange={(e) => set("currency", e.target.value)}
-              className="h-10 w-full rounded-[3px] border border-[var(--gold-line)] bg-[#050505] px-3 text-sm text-[var(--ivory)]"
-            >
-              {CURRENCIES.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="space-y-1">
-            <Label htmlFor="timezone" className="text-[var(--ivory)]">
-              Timezone
-            </Label>
-            <select
-              id="timezone"
-              value={value("timezone") ?? "Europe/London"}
-              onChange={(e) => set("timezone", e.target.value)}
-              className="h-10 w-full rounded-[3px] border border-[var(--gold-line)] bg-[#050505] px-3 text-sm text-[var(--ivory)]"
-            >
-              {TIMEZONES.map((t) => (
-                <option key={t} value={t}>
-                  {t}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-      </SettingsSection>
-
-      {/* Privacy */}
-      <SettingsSection
-        tone="admin"
-        title="Privacy"
-        description="What you collect from customers, and how long you keep it."
-      >
-        <Toggle
-          tone="admin"
-          label="Ask customers for a name"
-          hint="Adds an optional name field when they place an order."
-          checked={value("ask_for_customer_name") ?? false}
-          onChange={(v) => set("ask_for_customer_name", v)}
-        />
-
-        <Toggle
-          tone="admin"
-          label="Show staff names to customers"
-          hint="Whoever placed or is preparing an order appears on the customer's tracker."
-          checked={value("show_staff_names_to_customers") ?? true}
-          onChange={(v) => set("show_staff_names_to_customers", v)}
-        />
-
-        <div className="space-y-1">
-          <Label htmlFor="retention" className="text-[var(--ivory)]">
-            Keep order history for
-          </Label>
-          <div className="flex items-center gap-2">
-            <Input
-              id="retention"
-              type="number"
-              min="30"
-              className="w-32 border-[var(--gold-line)] bg-[#050505] text-[var(--ivory)]"
-              value={value("order_retention_days") ?? 365}
-              onChange={(e) => set("order_retention_days", Number(e.target.value))}
-            />
-            <span className="text-sm text-[var(--ivory-dim)]">days</span>
-          </div>
-          <p className="text-xs text-[var(--ivory-dim)]">
-            Recorded as your stated policy. Automatic deletion isn't running yet, so older orders
-            are still kept.
-          </p>
-        </div>
-      </SettingsSection>
-
-      {/* Safety */}
-      <SettingsSection
-        tone="admin"
-        title="Safety &amp; compliance"
-        description="Shown to customers on the menu."
-      >
-        <div className="space-y-1">
-          <Label htmlFor="allergen" className="text-[var(--ivory)]">
-            Allergen notice
-          </Label>
-          <textarea
-            id="allergen"
-            rows={3}
-            value={value("allergen_notice") ?? ""}
-            onChange={(e) => set("allergen_notice", e.target.value)}
-            placeholder="e.g. Please tell a member of staff about any allergies before ordering. Our dishes are prepared in a kitchen that handles nuts, gluten and dairy."
-            className="w-full resize-none rounded-[3px] border border-[var(--gold-line)] bg-[#050505] px-3 py-2.5 text-sm text-[var(--ivory)]"
-          />
-          <p className="text-xs text-[var(--ivory-dim)]">
-            Appears on every customer menu. Worth checking this against your current allergen
-            policy.
-          </p>
-        </div>
-
-        <div className="space-y-1">
-          <Label htmlFor="hygiene" className="text-[var(--ivory)]">
-            Food hygiene rating
-          </Label>
-          <select
-            id="hygiene"
-            value={value("food_hygiene_rating") ?? ""}
-            onChange={(e) =>
-              set("food_hygiene_rating", e.target.value ? Number(e.target.value) : (null as any))
-            }
-            className="h-10 w-full rounded-[3px] border border-[var(--gold-line)] bg-[#050505] px-3 text-sm text-[var(--ivory)] sm:w-48"
-          >
-            <option value="">Not shown</option>
-            {[5, 4, 3, 2, 1, 0].map((r) => (
-              <option key={r} value={r}>
-                {r} — {["Urgent improvement", "Major improvement", "Improvement", "Generally satisfactory", "Good", "Very good"][r]}
-              </option>
-            ))}
-          </select>
-        </div>
-      </SettingsSection>
+            <Field label="Food hygiene rating" htmlFor="hygiene" hint="Shown under the allergen notice on the customer menu.">
+              <select
+                id="hygiene"
+                value={value("food_hygiene_rating") ?? ""}
+                onChange={(e) => set("food_hygiene_rating", e.target.value === "" ? null : Number(e.target.value))}
+              >
+                <option value="">Not shown</option>
+                {[5, 4, 3, 2, 1, 0].map((r) => (
+                  <option key={r} value={r}>
+                    {r} — {HYGIENE[r]}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          </SettingsSection>
         </>
       )}
-    </div>
+    </SettingsPage>
   );
+}
+
+function Status({ ok, children }: { ok?: boolean; children: React.ReactNode }) {
+  return <span className={`st-chip${ok ? " is-ok" : ""}`}>{children}</span>;
 }
 
 function ConnectionsBoard({
@@ -373,104 +311,90 @@ function ConnectionsBoard({
   const toastLinks = branches.filter((b) => b.settings?.toast);
 
   return (
-    <section className="admin-board" aria-label="Wiring">
-      <article className="admin-card">
-        <h2>Mail</h2>
-        <p className="admin-stat">{email ?? "—"}</p>
+    <section className="st-links" aria-label="Connections">
+      <article className="st-link">
+        <header>
+          <h2>Mail</h2>
+          <Status ok={!!email}>{email ? "Set" : "Missing"}</Status>
+        </header>
+        <strong>{email ?? "—"}</strong>
         <p>Contact enquiries and the staff sign-in email.</p>
         {email && (
-          <div className="admin-acts">
-            <a className="admin-act" href={`mailto:${email}`}>
-              Open mail
-            </a>
+          <div className="st-link-acts">
+            <a href={`mailto:${email}`}>Open mail</a>
           </div>
         )}
       </article>
 
-      <article className="admin-card">
-        <h2>Book</h2>
-        <p className="admin-stat">SevenRooms</p>
-        <p>Header Book on the website.</p>
+      <article className="st-link">
+        <header>
+          <h2>Table codes</h2>
+          <Status ok={!!tableCounts && tableCounts.total > 0 && tableCounts.attached === tableCounts.total}>
+            {tableCounts ? `${tableCounts.attached} / ${tableCounts.total}` : "—"}
+          </Status>
+        </header>
+        <p>Tables with a QR picture. A guest scans the table&rsquo;s code to order.</p>
+        <div className="st-link-acts">
+          <a href="/admin/tables">Tables</a>
+        </div>
       </article>
 
-      <article className="admin-card">
-        <h2>Collection</h2>
-        <p className="admin-stat">Live</p>
-        <p>Guests order collection on Toast. Tickets list here when connected.</p>
-        <div className="admin-acts">
-          <a className="admin-act" href="/admin/orders">
-            Orders
-          </a>
+      <article className="st-link">
+        <header>
+          <h2>Collection</h2>
+          <Status ok={toastLinks.length > 0}>{toastLinks.length > 0 ? "Linked" : "No link"}</Status>
+        </header>
+        <p>Guests order collection on Toast. Branch Toast links appear here.</p>
+        <div className="st-link-acts">
+          <a href="/admin/orders">Orders</a>
           {toastLinks.map((b) => (
-            <a key={b.id} className="admin-act" href={b.settings!.toast} target="_blank" rel="noreferrer">
+            <a key={b.id} href={b.settings!.toast} target="_blank" rel="noreferrer">
               {b.name} Toast
             </a>
           ))}
         </div>
       </article>
 
-      <article className="admin-card is-wait">
-        <h2>Table codes</h2>
-        <p className="admin-stat admin-hold">
-          {tableCounts ? `${tableCounts.attached} / ${tableCounts.total}` : "—"}
-        </p>
-        <p>Ask a waiter, or scan the table&rsquo;s own QR code.</p>
-        <div className="admin-acts">
-          <a className="admin-act" href="/admin/tables">
-            Tables
-          </a>
+      <article className="st-link">
+        <header>
+          <h2>Restaurants</h2>
+          <Status ok={branches.length > 0}>{branches.length} branch{branches.length === 1 ? "" : "es"}</Status>
+        </header>
+        <p>Shown publicly on Find Us and Contact.</p>
+        <div className="st-link-acts">
+          <a href="/admin/branches">Branches</a>
         </div>
       </article>
 
-      <article className="admin-card is-wait">
-        <h2>Toast</h2>
-        <p className="admin-stat admin-hold">—</p>
-        <p>Tickets not listing yet. Kitchen, Bar and Orders wait.</p>
-      </article>
-
-      <article className="admin-card is-wait">
-        <h2>Bookings</h2>
-        <p className="admin-stat admin-hold">—</p>
-        <p>Not listing here yet. Guests still book on the website.</p>
-        <div className="admin-acts">
-          <a className="admin-act" href="/admin/reservations">
-            Reservations
-          </a>
+      <article className="st-link">
+        <header>
+          <h2>Bookings</h2>
+          <Status>Website</Status>
+        </header>
+        <p>Guests book on the website through SevenRooms. Requests that reach us list under Reservations.</p>
+        <div className="st-link-acts">
+          <a href="/admin/reservations">Reservations</a>
         </div>
       </article>
 
-      <article className="admin-card">
-        <h2>Restaurants</h2>
-        <p>
-          {branches.length} branch{branches.length === 1 ? "" : "es"}. Public Find Us and Contact.
-        </p>
-        <div className="admin-acts">
-          <a className="admin-act" href="/admin/branches">
-            Branches
-          </a>
-        </div>
-      </article>
-
-      <article className="admin-card">
-        <h2>Sign in</h2>
+      <article className="st-link">
+        <header>
+          <h2>Sign in</h2>
+        </header>
         <p>Staff accounts and roles.</p>
-        <div className="admin-acts">
-          <a className="admin-act" href="/admin/staff">
-            Staff
-          </a>
-          <a className="admin-act" href="/admin/roles">
-            Roles
-          </a>
+        <div className="st-link-acts">
+          <a href="/admin/staff">Staff</a>
+          <a href="/admin/roles">Roles</a>
         </div>
       </article>
 
-      <article className="admin-card">
-        <h2>Media</h2>
+      <article className="st-link">
+        <header>
+          <h2>Media</h2>
+        </header>
         <p>Photos for mail, nights and the menu.</p>
-        <div className="admin-acts">
-          <a className="admin-act" href="/admin/media">
-            Media
-          </a>
+        <div className="st-link-acts">
+          <a href="/admin/media">Media</a>
         </div>
       </article>
     </section>

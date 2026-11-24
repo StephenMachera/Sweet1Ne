@@ -6,6 +6,8 @@ import { useRouter } from "next/navigation";
 import { apiFetch } from "@/lib/api";
 import { useMe, hasPermission } from "@/lib/use-me";
 import { AdminLoading } from "@/components/admin/admin-loading";
+import { Kpi } from "@/components/reports/report-kit";
+import { ScrollRow } from "@/components/ui/scroll-row";
 
 const LOGO_SRC = "/images/brand/logo.png";
 
@@ -239,53 +241,44 @@ export default function AdminQrPage() {
 
   return (
     <>
-      <div className="admin-top">
-        <div className="admin-places" role="group" aria-label="Restaurant">
-          <button
-            type="button"
-            className={branchFilter === "" ? "is-on" : undefined}
-            onClick={() => setBranchFilter("")}
-          >
+      <header className="od-head">
+        <div>
+          <h1>QR codes</h1>
+          <p className="od-sub">
+            <strong>{previewBranch?.name ?? "No branch yet"}</strong> · {previewMode === "app" ? "guests order on the phone" : "guests ask a waiter"}
+          </p>
+        </div>
+        <span className="od-head-acts">
+          <Link className="admin-edit" href="/admin/tables">Tables</Link>
+          {guestUrl && (
+            <a className="admin-book" href={guestUrl} target="_blank" rel="noopener">Open guest page</a>
+          )}
+        </span>
+      </header>
+
+      <div className="ix-bar">
+        <ScrollRow className="od-seg no-scrollbar">
+          <button type="button" className={branchFilter === "" ? "is-on" : undefined} onClick={() => setBranchFilter("")}>
             Both
           </button>
           {branches.map((b) => (
-            <button
-              key={b.id}
-              type="button"
-              className={branchFilter === b.id ? "is-on" : undefined}
-              onClick={() => setBranchFilter(branchFilter === b.id ? "" : b.id)}
-            >
+            <button key={b.id} type="button" className={branchFilter === b.id ? "is-on" : undefined} onClick={() => setBranchFilter(branchFilter === b.id ? "" : b.id)}>
               {b.name}
             </button>
           ))}
-        </div>
-        <p className="admin-who">{me?.email ?? "—"}</p>
+        </ScrollRow>
       </div>
+      {error && <p className="st-error" role="alert">{error}</p>}
 
-      <h1>QR Codes</h1>
-      {error && <p className="admin-hold mb-3 text-sm">{error}</p>}
+      <section className="rp-kpis is-four" aria-label="Summary">
+        <Kpi label="Tables" value={tables.length} note="In this view" />
+        <Kpi label="With a code" value={attached} note={`${tables.length - attached} still to attach`} />
+        <Kpi label="Dishes on" value={onItems.length} note="On the table phone" />
+        <Kpi label="With pictures" value={withPicture} note={`${needPicture.length} still need one`} />
+      </section>
 
-      <div className="admin-kpi-strip" aria-label="Summary">
-        <div>
-          <span className="admin-kpi-n">{tables.length}</span>
-          <span className="admin-kpi-l">Tables</span>
-        </div>
-        <div>
-          <span className="admin-kpi-n">{attached}</span>
-          <span className="admin-kpi-l">With a code</span>
-        </div>
-        <div>
-          <span className="admin-kpi-n">{onItems.length}</span>
-          <span className="admin-kpi-l">Dishes on</span>
-        </div>
-        <div>
-          <span className="admin-kpi-n">{withPicture}</span>
-          <span className="admin-kpi-l">With pictures</span>
-        </div>
-      </div>
-
-      <div className="admin-qr-desk">
-        <div className="admin-qr-preview">
+      <div className="admin-qr-desk qr-desk">
+        <div className="admin-qr-preview qr-card">
           <section className="admin-handset" aria-label="Table phone">
             <div className="admin-handset-bar">
               <img src={LOGO_SRC} alt="Sweet1NE" />
@@ -355,8 +348,9 @@ export default function AdminQrPage() {
         </div>
 
         <div>
-          <h2 className="admin-board-h">How they order</h2>
-          <p className="admin-dek">Gold is the live mode. The basket at the bottom of the phone changes with it.</p>
+          <section className="qr-card">
+          <h2 className="qr-h">How they order</h2>
+          <p className="qr-sub">Gold is the live mode. The basket at the bottom of the phone changes with it.</p>
           <div>
             {visibleBranches.map((branch) => {
               const mode = branch.settings?.order_mode === "app" ? "app" : "waiter";
@@ -389,7 +383,9 @@ export default function AdminQrPage() {
             })}
           </div>
 
-          <div className="admin-qr-quiet">
+          </section>
+
+          <div className="admin-qr-quiet qr-card">
             <p className="admin-kicker">Need a picture</p>
             <p className="admin-dek">
               {needPicture.length === 0 ? "Every dish on the menu has a picture." : ""}
@@ -414,7 +410,7 @@ export default function AdminQrPage() {
             </ul>
           </div>
 
-          <div className="admin-taste-desk">
+          <div className="admin-taste-desk qr-card">
             <div>
               <p className="admin-kicker">Looked at most</p>
               <p className="admin-dek">
@@ -452,7 +448,7 @@ export default function AdminQrPage() {
           </div>
 
           {previewBranch && (
-            <details className="admin-drawer-fold">
+            <details className="admin-drawer-fold qr-card">
               <summary>Phone link</summary>
               <p className="admin-dek">
                 {phoneUrlDraft.trim()
@@ -497,8 +493,8 @@ export default function AdminQrPage() {
         </div>
       </div>
 
-      <h2 className="admin-board-h">Table codes</h2>
-      <p className="admin-dek">
+      <h2 className="qr-h qr-h-wide">Table codes</h2>
+      <p className="qr-sub">
         {loading ? (
           "Loading…"
         ) : tables.length ? (
@@ -511,9 +507,9 @@ export default function AdminQrPage() {
       </p>
 
       {visibleTables.length === 0 ? (
-        <p className="admin-empty">No tables yet. Add a number on Tables, then come back to attach the code.</p>
+        <p className="od-empty">No tables yet. Add a number on Tables, then come back to attach the code.</p>
       ) : (
-        <div className="admin-data-panel">
+        <div className="admin-data-panel pm-table">
           <table className="admin-sheet">
             <thead>
               <tr>

@@ -5,7 +5,7 @@ import uuid
 
 #---dependencies---
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import func, select, or_
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 #-----dependencies---
@@ -26,12 +26,56 @@ from app.schemas.orders import OrderItemIn, OrderOut, OrderReadIn, StaffOrderCre
 #---services---
 from app.services.promos import price_for, category_map, active_promos
 from app.services import promotions as promotions_service
+from app.services.no_table import get_or_create_no_table
+from app.services.order_status import has_started
 router = APIRouter()
 
 from app.api.v1.endpoints.reports import _period_bounds  # or move it to a shared module
 
 PERIODS = ("daily", "weekly", "monthly", "yearly", "all")
 MAX_ORDERS = 200
+
+
+def sees_all_orders(staff: CurrentStaff) -> bool:
+    """`view_orders` is the "all orders" permission. Without it (a waiter with
+    `view_own_orders`) someone works only with the orders they placed
+    themselves — the way a customer only ever sees their own."""
+    return staff.is_super_admin or "view_orders" in staff.permissions
+
+
+def can_edit_any_order(staff: CurrentStaff) -> bool:
+    return staff.is_super_admin or "edit_orders" in staff.permissions
+
+
+def _named(db: Session, orders):
+    """Orders as the staff screens see them, with the name of whoever placed
+    each one (None for a customer's own QR order). Only the staff endpoints use
+    this — a customer's responses never carry a staff name from here."""
+    single = not isinstance(orders, list)
+    rows = [orders] if single else orders
+    ids = {o.placed_by_staff_id for o in rows if o.placed_by_staff_id}
+    names = {}
+    if ids:
+        names = {
+            sid: (full_name or email)
+            for sid, full_name, email in db.execute(
+                select(Staff.id, Staff.full_name, Staff.email).where(Staff.id.in_(ids))
+            )
+        }
+    out = [
+        OrderOut.model_validate(o).model_copy(update={"placed_by_name": names.get(o.placed_by_staff_id)})
+        for o in rows
+    ]
+    return out[0] if single else out
+
+
+def require_own_order(staff: CurrentStaff, order: Order, *, anyone: bool) -> None:
+    """`anyone` is whether this staff member may change other people's orders
+    for this particular action; otherwise it has to be one they placed."""
+    if not anyone and str(order.placed_by_staff_id) != staff.user_id:
+        raise HTTPException(
+            status_code=403, detail="You can only change orders you placed yourself."
+        )
 
 
 @router.get("", response_model=list[OrderOut])
@@ -41,7 +85,7 @@ def list_orders(
     branch_id: uuid.UUID | None = None,
     q: str | None = None,
     order_id: uuid.UUID | None = None,
-    staff: CurrentStaff = Depends(require_permission("view_orders")),
+    staff: CurrentStaff = Depends(require_permission("view_orders", "view_own_orders")),
     db: Session = Depends(get_db),
 ):
     if period not in PERIODS:
@@ -61,16 +105,10 @@ def list_orders(
     # A direct id lookup ignores every other filter — it's how a waiter
     # reaches a customer's QR order regardless of when it was placed.
     if order_id is not None:
-        return db.execute(statement.where(Order.id == order_id)).scalars().all()
+        return _named(db, list(db.execute(statement.where(Order.id == order_id)).scalars().all()))
 
-    sees_everything = staff.is_super_admin or "view_all_orders" in staff.permissions
-    if not sees_everything:
-        statement = statement.where(
-            or_(
-                Order.placed_by_staff_id == staff.user_id,
-                Order.placed_by_staff_id.is_(None),
-            )
-        )
+    if not sees_all_orders(staff):
+        statement = statement.where(Order.placed_by_staff_id == staff.user_id)
 
     if period != "all":
         start, end, _prev, _trunc, _label = _period_bounds(period)
@@ -83,7 +121,7 @@ def list_orders(
         statement = statement.where(Order.special_request.ilike(f"%{q}%"))
 
     statement = statement.order_by(Order.created_at.desc()).limit(MAX_ORDERS)
-    return db.execute(statement).scalars().all()
+    return _named(db, list(db.execute(statement).scalars().all()))
 
 @router.get("/reports/top-items")
 def top_ordered_items(
@@ -146,15 +184,26 @@ def create_order_for_customer(
     staff: CurrentStaff = Depends(require_permission("place_orders")),
     db: Session = Depends(get_db),
 ):
-    table = db.get(Table, payload.table_id)
-    if table is None:
-        raise HTTPException(status_code=404, detail="Table not found")
+    if payload.table_id is not None:
+        table = db.get(Table, payload.table_id)
+        if table is None:
+            raise HTTPException(status_code=404, detail="Table not found")
 
-    branch = db.get(Branch, table.branch_id)
-    if str(branch.tenant_id) != staff.tenant_id:
-        raise HTTPException(status_code=404, detail="Table not found")
-    if staff.branch_id is not None and str(table.branch_id) != staff.branch_id:
-        raise HTTPException(status_code=403, detail="Not allowed to order at this table")
+        branch = db.get(Branch, table.branch_id)
+        if str(branch.tenant_id) != staff.tenant_id:
+            raise HTTPException(status_code=404, detail="Table not found")
+        if staff.branch_id is not None and str(table.branch_id) != staff.branch_id:
+            raise HTTPException(status_code=403, detail="Not allowed to order at this table")
+    else:
+        # No table yet: the order is still recorded (as this staff member's), on
+        # the branch's reserved "no table" entry.
+        branch_id = staff.branch_id or payload.branch_id
+        if branch_id is None:
+            raise HTTPException(status_code=400, detail="Choose a branch for this order.")
+        branch = db.get(Branch, uuid.UUID(str(branch_id)))
+        if branch is None or str(branch.tenant_id) != staff.tenant_id:
+            raise HTTPException(status_code=404, detail="Branch not found")
+        table = get_or_create_no_table(db, branch.id)
 
     order = Order(
         table_id=table.id,
@@ -193,13 +242,13 @@ def create_order_for_customer(
     order.total_amount = total
     db.commit()
     db.refresh(order)
-    return order
+    return _named(db, order)
 
 @router.patch("/{order_id}/read", response_model=OrderOut)
 def mark_order_read(
     order_id: uuid.UUID,
     payload: OrderReadIn,
-    staff: CurrentStaff = Depends(require_permission("view_orders")),
+    staff: CurrentStaff = Depends(require_permission("view_orders", "view_own_orders")),
     db: Session = Depends(get_db),
 ):
     """Separate from editing an order — this only drives the sidebar's
@@ -219,18 +268,21 @@ def mark_order_read(
     order.is_read = payload.is_read
     db.commit()
     db.refresh(order)
-    return order
+    return _named(db, order)
 
 
 @router.patch("/{order_id}", response_model=OrderOut)
 def update_order_items(
     order_id: uuid.UUID,
     payload: OrderUpdate,
-    staff: CurrentStaff = Depends(require_permission("edit_orders")),
+    staff: CurrentStaff = Depends(require_permission("edit_orders", "place_orders", "view_own_orders")),
     db: Session = Depends(get_db),
 ):
-    """Staff editing an order that's still pending. Once a station has picked
-    it up, only adding is allowed — see add_items_to_order."""
+    """Staff editing an order that's still pending — the same mercy window a
+    customer gets on the QR menu. Someone with only the own-orders
+    permission can change (or cancel) the orders they placed; edit_orders
+    holders can change any. Once a station has picked it up,
+    only adding is allowed — see add_items_to_order."""
     order = db.get(Order, order_id)
     if order is None:
         raise HTTPException(status_code=404, detail="Order not found")
@@ -242,11 +294,20 @@ def update_order_items(
     if staff.branch_id is not None and str(table.branch_id) != staff.branch_id:
         raise HTTPException(status_code=403, detail="Not allowed to change this order")
 
-    if order.status != OrderStatus.pending:
+    require_own_order(staff, order, anyone=can_edit_any_order(staff))
+
+    if order.status != OrderStatus.pending or has_started(order):
         raise HTTPException(
             status_code=400,
             detail="This order has already been started. You can add items, but not change them.",
         )
+
+    # Cancelling is its own intent, exactly as on the customer's menu.
+    if payload.cancel:
+        order.status = OrderStatus.cancelled
+        db.commit()
+        db.refresh(order)
+        return _named(db, order)
 
     if payload.seat_number is not None:
         order.seat_number = payload.seat_number
@@ -296,7 +357,7 @@ def update_order_items(
 
     db.commit()
     db.refresh(order)
-    return order
+    return _named(db, order)
 
 
 
@@ -304,7 +365,7 @@ def update_order_items(
 def add_items_to_order(
     order_id: uuid.UUID,
     payload: OrderItemsAdd,
-    staff: CurrentStaff = Depends(require_permission("place_orders")),
+    staff: CurrentStaff = Depends(require_permission("place_orders", "view_own_orders")),
     db: Session = Depends(get_db),
 ):
     order = db.get(Order, order_id)
@@ -317,6 +378,8 @@ def add_items_to_order(
         raise HTTPException(status_code=404, detail="Order not found")
     if staff.branch_id is not None and str(table.branch_id) != staff.branch_id:
         raise HTTPException(status_code=403, detail="Not allowed to change this order")
+
+    require_own_order(staff, order, anyone=sees_all_orders(staff) or can_edit_any_order(staff))
 
     if order.status in (OrderStatus.completed, OrderStatus.cancelled):
         raise HTTPException(
@@ -358,4 +421,4 @@ def add_items_to_order(
     )
     db.commit()
     db.refresh(order)
-    return order
+    return _named(db, order)

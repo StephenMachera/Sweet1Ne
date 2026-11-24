@@ -1,24 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { apiFetch } from "@/lib/api";
 import { useMe, hasPermission } from "@/lib/use-me";
 import { AdminLoading } from "@/components/admin/admin-loading";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-
-const DARK_DIALOG =
-  "border border-[rgba(201,162,74,0.42)] bg-[#0c0c0c] text-[#e5e2e1] sm:max-w-sm";
-const DIALOG_BOOK_BTN =
-  "inline-block rounded-[3px] border border-[rgba(201,162,74,0.9)] bg-transparent px-[1.15rem] py-[0.7rem] text-[0.75rem] font-semibold uppercase tracking-[0.12em] text-[#c9a24a] hover:bg-[#c9a24a] hover:text-[#0e0e0e]";
-const DIALOG_GHOST_BTN =
-  "inline-block rounded-[3px] border border-[rgba(229,226,225,0.25)] bg-transparent px-[1.15rem] py-[0.7rem] text-[0.75rem] font-semibold uppercase tracking-[0.12em] text-[#e5e2e1] hover:bg-[rgba(229,226,225,0.08)]";
+import { Phone, MapPin, Clock, Pencil, ExternalLink } from "lucide-react";
+import { SideSheet } from "@/components/ui/side-sheet";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { ScrollRow } from "@/components/ui/scroll-row";
+import { Kpi } from "@/components/reports/report-kit";
 
 type Place = "both" | "lewisham" | "chingford";
 
@@ -100,12 +91,6 @@ export default function AdminBranchesPage() {
   const [draft, setDraft] = useState<Draft>(emptyDraft());
   const [saving, setSaving] = useState(false);
   const [removing, setRemoving] = useState<Branch | null>(null);
-  const [drawerSlot, setDrawerSlot] = useState<Element | null>(null);
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- reading a real DOM node from a sibling tree, only available after commit
-    setDrawerSlot(document.getElementById("admin-drawer-slot"));
-  }, []);
 
   const load = useCallback(
     () =>
@@ -217,212 +202,140 @@ export default function AdminBranchesPage() {
     (b) => b.is_active && (place === "both" || b.slug.includes(place)),
   );
 
+  const withHours = visible.filter((b) => b.settings.hours).length;
+  const withLink = visible.filter((b) => b.settings.toast).length;
+
   return (
     <>
-      <div className="admin-top">
-        <div className="admin-places" role="group" aria-label="Restaurant">
+      <header className="od-head">
+        <div>
+          <h1>Branches</h1>
+          <p className="od-sub">
+            <strong>{visible.length} open</strong> · hours, phones and the collection link for each restaurant
+          </p>
+        </div>
+        <span className="od-head-acts">
+          <button type="button" className="admin-book" onClick={openAdd}>
+            + Add branch
+          </button>
+        </span>
+      </header>
+
+      {error && <p className="st-error" role="alert">{error}</p>}
+
+      <section className="rp-kpis" aria-label="Summary">
+        <Kpi label="Branches" value={visible.length} note="Showing on the site" />
+        <Kpi label="Hours set" value={withHours} note={`${visible.length - withHours} still to fill in`} />
+        <Kpi label="Collection link" value={withLink} note="Guests can order for pickup" />
+      </section>
+
+      <div className="ix-bar">
+        <ScrollRow className="od-seg no-scrollbar">
           {(["both", "lewisham", "chingford"] as Place[]).map((p) => (
-            <button
-              key={p}
-              type="button"
-              className={place === p ? "is-on" : undefined}
-              onClick={() => setPlace(p)}
-            >
-              {p === "both"
-                ? "Both"
-                : p === "lewisham"
-                  ? "Lewisham"
-                  : "Chingford"}
+            <button key={p} type="button" className={place === p ? "is-on" : undefined} onClick={() => setPlace(p)}>
+              {p === "both" ? "Both" : p === "lewisham" ? "Lewisham" : "Chingford"}
             </button>
           ))}
-        </div>
-        <p className="admin-who">{me?.email ?? "—"}</p>
+        </ScrollRow>
       </div>
-
-      <h1>Branches</h1>
-      <p className="admin-dek">
-        Hours, phones, collection. Add a restaurant when there is a real door.
-      </p>
-
-      <div className="admin-tools">
-        <button type="button" className="admin-book" onClick={openAdd}>
-          Add branch
-        </button>
-      </div>
-
-      {error && <p className="admin-hold mb-3 text-sm">{error}</p>}
 
       {loading ? (
         <AdminLoading />
+      ) : visible.length === 0 ? (
+        <p className="od-empty">No branches here yet. Add one when there is a real door.</p>
       ) : (
-        <section className="admin-board" aria-label="Restaurants">
+        <div className="pm-grid" aria-label="Restaurants">
           {visible.map((branch) => (
-            <article key={branch.id} className="admin-card">
-              <h2>{branch.name}</h2>
-              <p className="admin-stat">{branch.phone || "—"}</p>
-              <p>{branch.address || "—"}</p>
-              <p className="admin-muted">
-                {branch.settings.hours
-                  ? branch.settings.hours.replace(/\n/g, " · ")
-                  : "Hours not set yet."}
+            <article key={branch.id} className="pm-card is-live br-card">
+              <div className="pm-top">
+                <span className="pm-state is-live">{branch.settings.kicker || "Open"}</span>
+                {LOCKED_SLUGS.has(branch.slug) && <span className="pm-code">House</span>}
+              </div>
+              <h2 className="br-name">{branch.name}</h2>
+              <p className="br-line"><Phone size={14} />{branch.phone || "—"}</p>
+              <p className="br-line"><MapPin size={14} />{branch.address || "—"}</p>
+              <p className="br-line is-dim">
+                <Clock size={14} />
+                {branch.settings.hours ? branch.settings.hours.replace(/\n/g, " · ") : "Hours not set yet."}
               </p>
-              <div className="admin-acts">
-                {branch.settings.toast && (
-                  <a
-                    className="admin-book"
-                    href={branch.settings.toast}
-                    target="_blank"
-                    rel="noopener"
-                  >
-                    Toast
-                  </a>
-                )}
-                {branch.phone && (
-                  <a className="admin-book" href={telHref(branch.phone)}>
-                    Call
-                  </a>
-                )}
-                <button
-                  type="button"
-                  className="admin-book"
-                  onClick={() => openEdit(branch)}
-                >
-                  Edit
+              <div className="pm-acts">
+                <button type="button" className="admin-edit" onClick={() => openEdit(branch)}>
+                  <Pencil size={14} /> Edit
                 </button>
+                {branch.phone && (
+                  <a className="admin-edit" href={telHref(branch.phone)}>
+                    <Phone size={14} /> Call
+                  </a>
+                )}
+                {branch.settings.toast && (
+                  <a className="admin-edit" href={branch.settings.toast} target="_blank" rel="noopener">
+                    <ExternalLink size={14} /> Collection
+                  </a>
+                )}
               </div>
             </article>
           ))}
-        </section>
+        </div>
       )}
 
-      {/* Editor — portaled into the third grid column owned by the shared
-          /admin layout. See #admin-drawer-slot in admin/layout.tsx. */}
-      {editingId &&
-        drawerSlot &&
-        createPortal(
-          <aside className="admin-drawer-edit is-wide">
-            <h2>
-              {draft.name ||
-                (editingId === "new" ? "Add branch" : editingBranch?.name)}
-            </h2>
-            <form onSubmit={handleSubmit} className="admin-form">
-              <label>
-                Name
-                <input
-                  required
-                  readOnly={locked}
-                  value={draft.name}
-                  onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-                />
-              </label>
-              <label>
-                Kicker
-                <input
-                  placeholder="East London"
-                  value={draft.kicker}
-                  onChange={(e) =>
-                    setDraft({ ...draft, kicker: e.target.value })
-                  }
-                />
-              </label>
-              <label>
-                Phone
-                <input
-                  required
-                  value={draft.phone}
-                  onChange={(e) =>
-                    setDraft({ ...draft, phone: e.target.value })
-                  }
-                />
-              </label>
-              <label>
-                Address
-                <input
-                  required
-                  value={draft.address}
-                  onChange={(e) =>
-                    setDraft({ ...draft, address: e.target.value })
-                  }
-                />
-              </label>
-              <label>
-                Hours
-                <textarea
-                  value={draft.hours}
-                  onChange={(e) =>
-                    setDraft({ ...draft, hours: e.target.value })
-                  }
-                />
-              </label>
-              <label>
-                Collection link
-                <input
-                  type="url"
-                  placeholder="https://order.toasttab.com/online/…"
-                  value={draft.toast}
-                  onChange={(e) =>
-                    setDraft({ ...draft, toast: e.target.value })
-                  }
-                />
-              </label>
-              <p className="admin-row-acts">
-                <button type="submit" className="admin-book" disabled={saving}>
-                  {saving ? "Saving…" : "Save"}
-                </button>
-                <button
-                  type="button"
-                  className="admin-book"
-                  onClick={closeEdit}
-                >
-                  Close
-                </button>
-                {editingId !== "new" && !locked && editingBranch && (
-                  <button
-                    type="button"
-                    className="admin-edit"
-                    onClick={() => setRemoving(editingBranch)}
-                  >
-                    Remove
-                  </button>
-                )}
-              </p>
-            </form>
-          </aside>,
-          drawerSlot,
-        )}
-
-      <Dialog
-        open={removing !== null}
-        onOpenChange={(open) => !open && setRemoving(null)}
+      <SideSheet
+        open={editingId !== null}
+        onOpenChange={(o) => !o && closeEdit()}
+        title={editingId === "new" ? "Add branch" : editingBranch?.name ?? "Edit branch"}
+        description={locked ? "The name of a house branch is fixed; everything else can change." : "Shown on the website and wherever staff pick a restaurant."}
       >
-        <DialogContent className={DARK_DIALOG}>
-          <DialogHeader>
-            <DialogTitle className="font-display text-xl text-[#e5e2e1]">
-              Remove this branch?
-            </DialogTitle>
-          </DialogHeader>
-          <p className="text-sm text-[#a8a4a2]">
-            {removing?.name} stops showing everywhere staff pick a restaurant.
-            Its past orders and history stay on record.
-          </p>
-          <div className="mt-4 flex justify-end gap-2">
-            <button
-              type="button"
-              className={DIALOG_GHOST_BTN}
-              onClick={() => setRemoving(null)}
-            >
-              Keep it
-            </button>
-            <button
-              type="button"
-              className={DIALOG_BOOK_BTN}
-              onClick={confirmRemove}
-            >
-              Remove
-            </button>
+        <form onSubmit={handleSubmit} className="ss-form">
+          <label className="ss-field">
+            <span>Name</span>
+            <input required readOnly={locked} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
+          </label>
+          <label className="ss-field">
+            <span>Kicker</span>
+            <input placeholder="East London" value={draft.kicker} onChange={(e) => setDraft({ ...draft, kicker: e.target.value })} />
+          </label>
+          <div className="ss-two">
+            <label className="ss-field">
+              <span>Phone</span>
+              <input required value={draft.phone} onChange={(e) => setDraft({ ...draft, phone: e.target.value })} />
+            </label>
+            <label className="ss-field">
+              <span>Address</span>
+              <input required value={draft.address} onChange={(e) => setDraft({ ...draft, address: e.target.value })} />
+            </label>
           </div>
-        </DialogContent>
-      </Dialog>
+          <label className="ss-field">
+            <span>Hours</span>
+            <textarea rows={4} value={draft.hours} onChange={(e) => setDraft({ ...draft, hours: e.target.value })} />
+          </label>
+          <label className="ss-field">
+            <span>Collection link</span>
+            <input type="url" placeholder="https://order.toasttab.com/online/…" value={draft.toast} onChange={(e) => setDraft({ ...draft, toast: e.target.value })} />
+          </label>
+          <div className="ss-actions">
+            <button type="submit" className="admin-book" disabled={saving}>
+              {saving ? "Saving…" : "Save"}
+            </button>
+            <button type="button" className="ss-ghost" onClick={closeEdit}>
+              Close
+            </button>
+            {editingId !== "new" && !locked && editingBranch && (
+              <button type="button" className="ss-ghost" onClick={() => setRemoving(editingBranch)}>
+                Remove
+              </button>
+            )}
+          </div>
+        </form>
+      </SideSheet>
+
+      <ConfirmDialog
+        open={removing !== null}
+        title="Remove this branch?"
+        confirmLabel="Remove"
+        onConfirm={confirmRemove}
+        onCancel={() => setRemoving(null)}
+      >
+        {removing?.name} stops showing everywhere staff pick a restaurant. Its past orders and history stay on record.
+      </ConfirmDialog>
     </>
   );
 }

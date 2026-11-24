@@ -15,7 +15,8 @@ from app.models.order_item import OrderItem
 from app.models.staff import Staff
 from app.models.sub_menu_category import SubCategory
 from app.models.table import Table
-from app.schemas.station import ItemStatusUpdate, StationItemOut, StationOrderOut
+from app.models.tenant import Tenant
+from app.schemas.station import ItemStatusUpdate, StationConfigOut, StationItemOut, StationOrderOut
 from app.services.order_status import recompute_order_status
 
 router = APIRouter()
@@ -31,6 +32,25 @@ STATION_PERMISSIONS = {
     "kitchen": "access_kitchen",
     "bar": "access_bar",
 }
+
+
+@router.get("/config", response_model=StationConfigOut)
+def station_config(
+    branch_id: uuid.UUID | None = None,
+    staff: CurrentStaff = Depends(require_permission(*STATION_PERMISSIONS.values())),
+    db: Session = Depends(get_db),
+):
+    """The branch's late-order timers and safety details, for the kitchen and
+    bar screens. A branch-scoped member always gets their own branch."""
+    target = staff.branch_id or branch_id
+    branch = db.get(Branch, uuid.UUID(str(target))) if target else None
+    if branch is not None and str(branch.tenant_id) != staff.tenant_id:
+        branch = None
+    blob = (branch.settings if branch else None) or {}
+    out = StationConfigOut(
+        **{k: v for k, v in blob.items() if k in StationConfigOut.model_fields}
+    )
+    return out
 
 
 @router.get("/{station}/orders", response_model=list[StationOrderOut])
@@ -52,7 +72,7 @@ def list_station_orders(
     if not (staff.is_super_admin or required in staff.permissions):
         raise HTTPException(status_code=403, detail="Not permitted")
 
-    today_start = datetime.combine(date.today(), time.min, tzinfo=timezone.utc)
+    today_start = datetime.combine(datetime.now(timezone.utc).date(), time.min, tzinfo=timezone.utc)
 
     statement = (
         select(Order, OrderItem, MenuItem, Table, Staff.full_name)
@@ -94,6 +114,7 @@ def list_station_orders(
                 region=table.region,
                 seat_number=order.seat_number,
                 special_request=order.special_request,
+                customer_name=order.customer_name,
                 order_status=order.status.value,
                 placed_by_name=placed_by_name,
                 created_at=order.created_at,
@@ -261,3 +282,65 @@ def advance_whole_order_at_station(
     db.commit()
     recompute_order_status(db, order)
     return updated
+
+
+@router.get("/orders/{order_id}/bill")
+def order_bill(
+    order_id: uuid.UUID,
+    staff: CurrentStaff = Depends(require_permission(*STATION_PERMISSIONS.values())),
+    db: Session = Depends(get_db),
+):
+    """The whole order as a bill — every item at both stations, with prices and
+    the total — for the Print button on the kitchen and bar screens. A station
+    only works on its own items, but the bill is for the table, so it is
+    complete."""
+    order = db.get(Order, order_id)
+    if order is None:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    table = db.get(Table, order.table_id)
+    branch = db.get(Branch, table.branch_id)
+    if str(branch.tenant_id) != staff.tenant_id:
+        raise HTTPException(status_code=404, detail="Order not found")
+    if staff.branch_id is not None and str(table.branch_id) != staff.branch_id:
+        raise HTTPException(status_code=403, detail="Not allowed to see this order")
+
+    tenant = db.get(Tenant, branch.tenant_id)
+    placed_by = db.get(Staff, order.placed_by_staff_id) if order.placed_by_staff_id else None
+
+    rows = db.execute(
+        select(OrderItem, MenuItem.title)
+        .join(MenuItem, OrderItem.menu_item_id == MenuItem.id)
+        .where(OrderItem.order_id == order.id)
+        .order_by(OrderItem.created_at.asc())
+    ).all()
+    lines = [
+        {
+            "title": title,
+            "quantity": item.quantity,
+            "unit_price": float(item.unit_price),
+            "total_price": float(item.total_price),
+        }
+        for item, title in rows
+    ]
+    subtotal = sum(line["total_price"] for line in lines)
+    total = float(order.total_amount)
+
+    return {
+        "order_id": str(order.id),
+        "branch_name": branch.name,
+        "branch_address": branch.address,
+        "branch_phone": branch.phone,
+        "table_number": table.number,
+        "seat_number": order.seat_number,
+        "customer_name": order.customer_name,
+        "placed_by_name": (placed_by.full_name or placed_by.email) if placed_by else None,
+        "created_at": order.created_at.isoformat(),
+        "currency": (tenant.currency if tenant and tenant.currency else "GBP"),
+        "lines": lines,
+        "subtotal": round(subtotal, 2),
+        # Whatever a code or offer took off, so the lines add up to the total.
+        "discount": round(max(subtotal - total, 0), 2),
+        "total": round(total, 2),
+        "promo_code": order.promo_code,
+    }

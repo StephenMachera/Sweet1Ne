@@ -38,7 +38,7 @@ router = APIRouter()
 LIVE_STATUSES = [OrderStatus.pending, OrderStatus.in_progress]
 
 def _today_start() -> datetime:
-    return datetime.combine(date.today(), time.min, tzinfo=timezone.utc)
+    return datetime.combine(datetime.now(timezone.utc).date(), time.min, tzinfo=timezone.utc)
 
 
 @router.get("/overview", response_model=OverviewOut)
@@ -61,7 +61,7 @@ def overview(
         if staff.branch_id is not None:
             statement = statement.where(Table.branch_id == staff.branch_id)
 
-        if not (staff.is_super_admin or "view_all_orders" in staff.permissions):
+        if not (staff.is_super_admin or "view_orders" in staff.permissions):
             statement = statement.where(
                 or_(
                     Order.placed_by_staff_id == staff.user_id,
@@ -157,11 +157,11 @@ def _period_bounds(period: str) -> tuple[datetime, datetime, datetime, str, str]
     comparison is like-for-like.
     """
     now = datetime.now(timezone.utc)
-    today = datetime.combine(date.today(), time.min, tzinfo=timezone.utc)
+    today = datetime.combine(datetime.now(timezone.utc).date(), time.min, tzinfo=timezone.utc)
 
     if period == "daily":
         start, end = today, today + timedelta(days=1)
-        return start, end, start - timedelta(days=1), "hour", date.today().strftime("%A %d %B")
+        return start, end, start - timedelta(days=1), "hour", datetime.now(timezone.utc).strftime("%A %d %B")
 
     if period == "weekly":
         start = today - timedelta(days=6)
@@ -886,6 +886,7 @@ def revenue_tables(
             select(Table.id, Table.number, Branch.name, func.count(Order.id), _rev_sum()).select_from(Order),
             staff, branch_id, since, now,
         )
+        .where(Table.number > 0)  # orders taken with no table are not a table
         .group_by(Table.id, Table.number, Branch.name)
         .order_by(func.sum(Order.total_amount).desc())
         .limit(limit)

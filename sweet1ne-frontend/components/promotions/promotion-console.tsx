@@ -6,12 +6,6 @@ import { apiFetch } from "@/lib/api";
 import { EmojiField } from "@/components/ui/emoji-field";
 import { useMediaLibrary, mediaThumb } from "@/lib/use-media-library";
 import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
   addBlock,
   defaultPromotionLayout,
   heroImageOf,
@@ -35,13 +29,11 @@ import {
 import { HeroPicker, PromotionLayoutEditor } from "./promotion-blocks-editor";
 import { PromotionLookDesk, type SurfaceKey } from "./promotion-look-desk";
 import { AdminLoading } from "@/components/admin/admin-loading";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { ScrollRow } from "@/components/ui/scroll-row";
+import { Kpi } from "@/components/reports/report-kit";
+import { MonitorSmartphone, Radio, Sparkles, TicketPercent, Smartphone, MessageSquareQuote, BadgePoundSterling, Gauge, ShoppingBasket } from "lucide-react";
 
-const DARK_DIALOG =
-  "border border-[rgba(201,162,74,0.42)] bg-[#0c0c0c] text-[#e5e2e1] sm:max-w-md";
-const DIALOG_BOOK_BTN =
-  "inline-block rounded-[3px] border border-[rgba(201,162,74,0.9)] bg-transparent px-[1.15rem] py-[0.7rem] text-[0.75rem] font-semibold uppercase tracking-[0.12em] text-[#c9a24a] hover:bg-[#c9a24a] hover:text-[#0e0e0e]";
-const DIALOG_GHOST_BTN =
-  "inline-block rounded-[3px] border border-[rgba(229,226,225,0.25)] bg-transparent px-[1.15rem] py-[0.7rem] text-[0.75rem] font-semibold uppercase tracking-[0.12em] text-[#e5e2e1] hover:bg-[rgba(229,226,225,0.08)]";
 
 type Branch = { id: string; name: string; slug: string };
 type Table = { id: string; branch_id: string; qr_token: string };
@@ -399,12 +391,11 @@ function CodeBars({ bars, branches }: { bars: CodeDayBar[]; branches: CodeBranch
 export function PromotionConsole({
   branches,
   tables,
-  meEmail,
   onShowDiscounts,
 }: {
   branches: Branch[];
   tables: Table[];
-  meEmail: string | null;
+  meEmail?: string | null;
   onShowDiscounts: () => void;
 }) {
   const { media } = useMediaLibrary();
@@ -658,91 +649,50 @@ export function PromotionConsole({
 
   return (
     <>
-      <div className="admin-top">
-        <div className="admin-places" role="group" aria-label="Restaurant">
-          <button
-            type="button"
-            className={placeFilter === "" ? "is-on" : undefined}
-            onClick={() => setPlaceFilter("")}
-          >
-            Both
+      <header className="od-head">
+        <div>
+          <h1>Promotions</h1>
+          <p className="od-sub">
+            <strong>{live.length} live</strong> · one offer is a purpose, the words, a still, and the seats it may sit on
+          </p>
+        </div>
+        <span className="od-head-acts">
+          <button type="button" className="admin-edit" onClick={onShowDiscounts}>
+            Item discounts
+          </button>
+          <button type="button" className="admin-book" onClick={() => openAdd(view === "codes" ? "code" : undefined)}>
+            + Add {view === "codes" ? "code" : "promotion"}
+          </button>
+        </span>
+      </header>
+
+      {error && <p className="st-error" role="alert">{error}</p>}
+
+      <section className="rp-kpis" aria-label="Summary">
+        <Kpi label="Live" icon={Radio} value={live.length} note="Showing to guests now" />
+        <Kpi label="Opening page" icon={MonitorSmartphone} value={live.filter((p) => p.surfaces.enter).length} note="After Enter Sweet1NE" />
+        <Kpi label="QR app" icon={Smartphone} value={live.filter((p) => p.surfaces.phone).length} note="On the table phone" />
+        <Kpi label="Quiet line" icon={MessageSquareQuote} value={live.filter((p) => p.surfaces.ribbon).length} note="The slim banner" />
+      </section>
+
+      <div className="ix-bar">
+        <ScrollRow className="od-seg no-scrollbar">
+          {([["look", "Look"], ["board", "Board"], ["codes", "Codes"]] as const).map(([k, label]) => (
+            <button key={k} type="button" className={view === k ? "is-on" : undefined} onClick={() => setView(k)}>
+              {label}
+            </button>
+          ))}
+        </ScrollRow>
+        <ScrollRow className="od-seg no-scrollbar">
+          <button type="button" className={placeFilter === "" ? "is-on" : undefined} onClick={() => setPlaceFilter("")}>
+            All
           </button>
           {branches.map((b) => (
-            <button
-              key={b.id}
-              type="button"
-              className={placeFilter === b.id ? "is-on" : undefined}
-              onClick={() => setPlaceFilter(placeFilter === b.id ? "" : b.id)}
-            >
+            <button key={b.id} type="button" className={placeFilter === b.id ? "is-on" : undefined} onClick={() => setPlaceFilter(placeFilter === b.id ? "" : b.id)}>
               {b.name}
             </button>
           ))}
-        </div>
-        <p className="admin-who">{meEmail || "info@sweet1ne.com"}</p>
-        <button
-          type="button"
-          className="admin-secondary-link"
-          onClick={onShowDiscounts}
-        >
-          Item discounts
-        </button>
-      </div>
-
-      <h1>Promotions</h1>
-      <p className="admin-dek">
-        One offer: a purpose, the words, a still, and the seats it may sit
-        on. Look is how a guest sees it.
-      </p>
-
-      {error && <p className="admin-hold mb-3 text-sm">{error}</p>}
-
-      <div className="admin-kpi-strip" aria-label="Summary">
-        <div>
-          <span className="admin-kpi-n">{live.length}</span>
-          <span className="admin-kpi-l">Live</span>
-        </div>
-        <div>
-          <span className="admin-kpi-n">
-            {live.filter((p) => p.surfaces.enter).length}
-          </span>
-          <span className="admin-kpi-l">Opening page</span>
-        </div>
-        <div>
-          <span className="admin-kpi-n">
-            {live.filter((p) => p.surfaces.phone).length}
-          </span>
-          <span className="admin-kpi-l">QR app</span>
-        </div>
-        <div>
-          <span className="admin-kpi-n">
-            {live.filter((p) => p.surfaces.ribbon).length}
-          </span>
-          <span className="admin-kpi-l">Quiet line</span>
-        </div>
-      </div>
-
-      <div className="admin-cats" role="group" aria-label="View">
-        <button
-          type="button"
-          className={view === "look" ? "is-on" : undefined}
-          onClick={() => setView("look")}
-        >
-          Look
-        </button>
-        <button
-          type="button"
-          className={view === "board" ? "is-on" : undefined}
-          onClick={() => setView("board")}
-        >
-          Board
-        </button>
-        <button
-          type="button"
-          className={view === "codes" ? "is-on" : undefined}
-          onClick={() => setView("codes")}
-        >
-          Codes
-        </button>
+        </ScrollRow>
       </div>
 
       {view === "codes" ? (
@@ -751,34 +701,20 @@ export function PromotionConsole({
             <AdminLoading />
           ) : (
             <>
-              <div className="admin-kpi-strip is-six" aria-label="Codes summary">
-                <div>
-                  <span className="admin-kpi-n">{codesReport.kpis.live}</span>
-                  <span className="admin-kpi-l">Codes live</span>
-                </div>
-                <div>
-                  <span className="admin-kpi-n">{codesReport.kpis.uses_7d}</span>
-                  <span className="admin-kpi-l">Uses · 7 days</span>
-                </div>
-                <div>
-                  <span className="admin-kpi-n">{gbp(codesReport.kpis.taken_off_7d)}</span>
-                  <span className="admin-kpi-l">Taken off · 7 days</span>
-                </div>
-                <div>
-                  <span className="admin-kpi-n">
-                    {codesReport.kpis.avg_basket_7d != null ? gbp(codesReport.kpis.avg_basket_7d) : "—"}
-                  </span>
-                  <span className="admin-kpi-l">Avg basket with code</span>
-                </div>
-                <div>
-                  <span className="admin-kpi-n">{codesReport.kpis.on_phone}</span>
-                  <span className="admin-kpi-l">On the QR app</span>
-                </div>
-                <div>
-                  <span className="admin-kpi-n">{codesReport.codes.length}</span>
-                  <span className="admin-kpi-l">Codes total</span>
-                </div>
-              </div>
+              <section className="rp-kpis" aria-label="Codes summary">
+                <Kpi label="Codes live" icon={TicketPercent} value={codesReport.kpis.live} />
+                <Kpi label="Uses · 7 days" icon={Sparkles} value={codesReport.kpis.uses_7d} />
+                <Kpi label="Taken off · 7 days" icon={BadgePoundSterling} value={gbp(codesReport.kpis.taken_off_7d)} />
+                <Kpi
+                  label="Avg basket with code"
+                  icon={ShoppingBasket}
+                  value={
+                    codesReport.kpis.avg_basket_7d != null ? gbp(codesReport.kpis.avg_basket_7d) : "—"
+                  }
+                />
+                <Kpi label="On the QR app" icon={Smartphone} value={codesReport.kpis.on_phone} />
+                <Kpi label="Codes total" icon={Gauge} value={codesReport.codes.length} />
+              </section>
 
               <section className="admin-code-dash" aria-label="Codes dashboard">
                 <article className="admin-card">
@@ -819,9 +755,6 @@ export function PromotionConsole({
                   value={codesQuery}
                   onChange={(e) => setCodesQuery(e.target.value)}
                 />
-                <button type="button" className="admin-book" onClick={() => openAdd("code")}>
-                  Add a code
-                </button>
                 {phoneSrc && (
                   <a className="admin-edit" href={phoneSrc} target="_blank" rel="noopener">
                     Open the table phone
@@ -839,7 +772,7 @@ export function PromotionConsole({
                     No codes yet. Add one when management sets a real offer.
                   </p>
                 ) : (
-                  <div className="admin-data-panel">
+                  <div className="admin-data-panel pm-table">
                     <table className="admin-sheet">
                       <thead>
                         <tr>
@@ -952,7 +885,7 @@ export function PromotionConsole({
                   No code uses yet. They appear here when a table holds its order with a code.
                 </p>
               ) : (
-                <div className="admin-data-panel">
+                <div className="admin-data-panel pm-table">
                   <table className="admin-sheet">
                     <thead>
                       <tr>
@@ -1001,7 +934,8 @@ export function PromotionConsole({
         </>
       ) : view === "board" ? (
         <>
-          <div className="admin-cats" role="group" aria-label="Status">
+          <div className="ix-bar">
+          <ScrollRow className="od-seg no-scrollbar">
             {(["all", "live", "draft", "ended"] as const).map((s) => (
               <button
                 key={s}
@@ -1018,6 +952,7 @@ export function PromotionConsole({
                       : "Ended"}
               </button>
             ))}
+          </ScrollRow>
           </div>
 
           <div className="admin-tools">
@@ -1027,9 +962,6 @@ export function PromotionConsole({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
-            <button type="button" className="admin-book" onClick={() => openAdd()}>
-              Add promotion
-            </button>
           </div>
 
           {visible.length === 0 ? (
@@ -1037,7 +969,7 @@ export function PromotionConsole({
               No promotions. Add one when a real offer exists.
             </p>
           ) : (
-            <div className="admin-data-panel">
+            <div className="admin-data-panel pm-table">
               <table className="admin-sheet">
                 <thead>
                   <tr>
@@ -1129,9 +1061,6 @@ export function PromotionConsole({
                 ))}
               </select>
             </label>
-            <button type="button" className="admin-book" onClick={() => openAdd()}>
-              Add promotion
-            </button>
           </div>
 
           {formOpen ? (
@@ -1867,38 +1796,15 @@ export function PromotionConsole({
           drawerSlot,
         )}
 
-      <Dialog
+      <ConfirmDialog
         open={confirmDelete !== null}
-        onOpenChange={(open) => !open && setConfirmDelete(null)}
+        title="Remove this promotion?"
+        confirmLabel="Remove"
+        onConfirm={() => confirmDelete && remove(confirmDelete)}
+        onCancel={() => setConfirmDelete(null)}
       >
-        <DialogContent className={DARK_DIALOG}>
-          <DialogHeader>
-            <DialogTitle className="font-display text-xl text-[#e5e2e1]">
-              Remove this promotion?
-            </DialogTitle>
-          </DialogHeader>
-          <p className="text-sm text-[#a8a4a2]">
-            {confirmDelete?.title} will stop showing everywhere it&apos;s live,
-            right away.
-          </p>
-          <div className="mt-4 flex justify-end gap-2">
-            <button
-              type="button"
-              className={DIALOG_GHOST_BTN}
-              onClick={() => setConfirmDelete(null)}
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              className={DIALOG_BOOK_BTN}
-              onClick={() => confirmDelete && remove(confirmDelete)}
-            >
-              Remove
-            </button>
-          </div>
-        </DialogContent>
-      </Dialog>
+        {confirmDelete?.title} will stop showing everywhere it&apos;s live, right away.
+      </ConfirmDialog>
     </>
   );
 }

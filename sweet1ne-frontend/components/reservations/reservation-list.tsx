@@ -45,10 +45,10 @@ const FILTERS = [
 // Literal colors, not var(--gold-line) etc — Dialog portals to
 // document.body, outside .admin-shell, so those custom properties (only
 // defined under that class) don't cascade here.
-const DARK_DIALOG = "border border-[rgba(201,162,74,0.42)] bg-[#0c0c0c] text-[#e5e2e1] sm:max-w-md";
+const DARK_DIALOG = "border border-[rgba(var(--gold-rgb,201,162,74),0.42)] bg-[var(--panel,#0c0c0c)] text-[var(--ivory,#e5e2e1)] sm:max-w-md";
 const DIALOG_BOOK_BTN =
-  "inline-flex items-center justify-center rounded-[3px] border border-[rgba(201,162,74,0.9)] bg-transparent px-[1.15rem] py-[0.6rem] text-[0.75rem] font-semibold uppercase tracking-[0.1em] text-[#c9a24a] hover:bg-[#c9a24a] hover:text-[#0e0e0e] disabled:opacity-50";
-const DIALOG_GHOST_BTN = "px-[1.15rem] py-[0.6rem] text-[0.75rem] uppercase tracking-[0.1em] text-[rgba(229,226,225,0.68)] hover:text-[#e5e2e1]";
+  "inline-flex items-center justify-center rounded-[3px] border border-[rgba(var(--gold-rgb,201,162,74),0.9)] bg-transparent px-[1.15rem] py-[0.6rem] text-[0.75rem] font-semibold uppercase tracking-[0.1em] text-[var(--gold,#c9a24a)] hover:bg-[var(--gold,#c9a24a)] hover:text-[var(--on-gold,#0e0e0e)] disabled:opacity-50";
+const DIALOG_GHOST_BTN = "px-[1.15rem] py-[0.6rem] text-[0.75rem] uppercase tracking-[0.1em] text-[var(--ivory-dim,rgba(229,226,225,0.68))] hover:text-[var(--ivory,#e5e2e1)]";
 
 function when(iso: string | null) {
   if (!iso) return "Enquiry";
@@ -114,7 +114,7 @@ export function ReservationList({
 
   const statusStyles: Record<string, string> = {
     pending: "border border-[var(--gold-line)] text-[var(--gold)]",
-    confirmed: "bg-[var(--gold)] text-[#0e0e0e]",
+    confirmed: "bg-[var(--gold)] text-[var(--on-gold,#0e0e0e)]",
     declined: "text-[var(--ivory-dim)] line-through",
     cancelled: "text-[var(--ivory-dim)]",
   };
@@ -432,7 +432,7 @@ export function ReservationList({
       <Dialog open={deciding !== null} onOpenChange={(open) => !open && setDeciding(null)}>
         <DialogContent className={isBranch ? "sm:max-w-md" : DARK_DIALOG}>
           <DialogHeader>
-            <DialogTitle className={`text-xl font-semibold ${isBranch ? text : "text-[#e5e2e1]"}`}>
+            <DialogTitle className={`text-xl font-semibold ${isBranch ? text : "text-[var(--ivory,#e5e2e1)]"}`}>
               {deciding?.status === "confirmed"
                 ? `Confirm ${deciding.reservation.name}'s table?`
                 : `Let ${deciding?.reservation.name} down gently`}
@@ -440,7 +440,7 @@ export function ReservationList({
           </DialogHeader>
 
           <div className="space-y-4">
-            <p className={`text-sm ${isBranch ? subtle : "text-[rgba(229,226,225,0.68)]"}`}>
+            <p className={`text-sm ${isBranch ? subtle : "text-[var(--ivory-dim,rgba(229,226,225,0.68))]"}`}>
               {deciding?.status === "confirmed"
                 ? "They'll get a confirmation email straight away."
                 : "They'll get an email explaining. A reason helps."}
@@ -449,7 +449,7 @@ export function ReservationList({
             <div className="space-y-1">
               <label
                 htmlFor="staff-message"
-                className={`text-sm ${isBranch ? text : "text-[#e5e2e1]"}`}
+                className={`text-sm ${isBranch ? text : "text-[var(--ivory,#e5e2e1)]"}`}
               >
                 {deciding?.status === "confirmed"
                   ? "Anything to add? (optional)"
@@ -468,7 +468,7 @@ export function ReservationList({
                 className={
                   isBranch
                     ? "w-full resize-none rounded-lg border border-slate-border px-3 py-2.5 text-sm"
-                    : "w-full resize-none rounded-[3px] border border-[rgba(201,162,74,0.35)] bg-[#050505] px-3 py-2.5 text-sm text-[#e5e2e1]"
+                    : "w-full resize-none rounded-[3px] border border-[rgba(var(--gold-rgb,201,162,74),0.35)] bg-[var(--bg,#050505)] px-3 py-2.5 text-sm text-[var(--ivory,#e5e2e1)]"
                 }
               />
             </div>

@@ -1,9 +1,11 @@
+import secrets
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from supabase import create_client
 
 from app.core.security import CurrentStaff, require_permission
 from app.core.supabase_client import get_supabase_admin
@@ -25,6 +27,14 @@ class StaffCreate(BaseModel):
     branch_id: uuid.UUID | None = None
     send_invite: bool = True
     password: str | None = None
+
+class PasswordReset(BaseModel):
+    """Exactly one of the three: set this password, make a temporary one, or
+    email the worker a link to choose their own."""
+    new_password: str | None = None
+    generate: bool = False
+    send_email: bool = False
+
 
 # HELPER FUNCTIONS
 
@@ -258,3 +268,59 @@ def update_staff(
         target, role.name, resolve_branch_slug(db, target.branch_id),
         role.is_super_admin, can_edit_pay,
     )
+
+
+# Letters and digits without the look-alikes (0/O, 1/l/I), so a temporary
+# password read out or written down is not misread.
+_TEMP_ALPHABET = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+
+@router.post("/{staff_id}/password")
+def reset_staff_password(
+    staff_id: uuid.UUID,
+    payload: PasswordReset,
+    staff: CurrentStaff = Depends(require_permission("manage_staff")),
+    db: Session = Depends(get_db),
+):
+    """A worker has forgotten their password. Passwords are stored only as a
+    one-way hash and can never be read back, so the director does the next best
+    thing: sets a new one, has one generated, or emails the worker a link to
+    choose their own."""
+    modes = [bool(payload.new_password), payload.generate, payload.send_email]
+    if sum(modes) != 1:
+        raise HTTPException(status_code=400, detail="Choose one: set a password, generate one, or send a reset email.")
+
+    target = db.get(Staff, staff_id)
+    if target is None or str(target.tenant_id) != staff.tenant_id:
+        raise HTTPException(status_code=404, detail="Staff member not found")
+    if staff.branch_id is not None and str(target.branch_id) != staff.branch_id:
+        raise HTTPException(status_code=403, detail="Not allowed to change this staff member")
+
+    target_role = db.get(Role, target.role_id) if target.role_id else None
+    if target_role is not None and target_role.is_super_admin and not staff.is_super_admin:
+        raise HTTPException(status_code=403, detail="Only a super admin can reset a super admin's password.")
+
+    if payload.send_email:
+        try:
+            create_client(settings.SUPABASE_URL, settings.SUPABASE_ANON_KEY).auth.reset_password_for_email(
+                target.email, {"redirect_to": f"{settings.FRONTEND_URL}/set-password"}
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"Couldn't send the reset email: {exc}")
+        return {"mode": "email", "email": target.email}
+
+    if payload.generate:
+        password = "".join(secrets.choice(_TEMP_ALPHABET) for _ in range(10))
+    else:
+        password = payload.new_password or ""
+        if len(password) < 8:
+            raise HTTPException(status_code=400, detail="The password needs at least 8 characters.")
+
+    try:
+        get_supabase_admin().auth.admin.update_user_by_id(str(target.id), {"password": password})
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Couldn't change the password: {exc}")
+
+    # The password itself is never stored or logged here; a generated one is
+    # returned this once so the director can pass it on.
+    return {"mode": "generated" if payload.generate else "set", "temporary_password": password if payload.generate else None}

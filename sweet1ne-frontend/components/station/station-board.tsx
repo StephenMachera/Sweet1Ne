@@ -5,6 +5,10 @@ import { AlertTriangle, Check, Clock, Printer, Undo2 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { useStationRealtime } from "@/lib/use-station-realtime";
 import type { StationLabels } from "@/components/station/station-screen";
+import { spokenTable, tableTitle } from "@/lib/table-label";
+import { printBill } from "@/lib/print-bill";
+import { setBackgroundInterval } from "@/lib/background-interval";
+import { AdminSoundButton, useAnnouncer } from "@/components/kitchen/announcer";
 
 type StationItem = {
   id: string;
@@ -24,6 +28,7 @@ type StationOrder = {
   special_request: string | null;
   order_status: string;
   placed_by_name: string | null;
+  customer_name?: string | null;
   created_at: string;
   items: StationItem[];
   allergen_tags: string[];
@@ -33,9 +38,25 @@ function minutesSince(iso: string) {
   return Math.floor((Date.now() - new Date(iso).getTime()) / 60000);
 }
 
-function urgency(minutes: number) {
-  if (minutes >= 20) return "text-[#e08a8a]";
-  if (minutes >= 10) return "text-[var(--gold)]";
+/** The branch's own timers (Settings > Service times); 10 and 20 until they load. */
+type Config = {
+  overdue_warning_minutes: number;
+  overdue_alert_minutes: number;
+  emergency_phone: string | null;
+  fire_assembly_point: string | null;
+  first_aider_name: string | null;
+};
+const DEFAULT_CONFIG: Config = {
+  overdue_warning_minutes: 10,
+  overdue_alert_minutes: 20,
+  emergency_phone: null,
+  fire_assembly_point: null,
+  first_aider_name: null,
+};
+
+function urgency(minutes: number, cfg: Config) {
+  if (minutes >= cfg.overdue_alert_minutes) return "text-[#e08a8a]";
+  if (minutes >= cfg.overdue_warning_minutes) return "text-[var(--gold)]";
   return "text-[var(--ivory-dim)]";
 }
 
@@ -43,10 +64,9 @@ function urgency(minutes: number) {
  * The admin (all-branches) ticket board — same data and actions as the
  * branch-level kiosk (components/station/station-screen.tsx), reused via
  * the real GET /station/{station}/orders + PATCH .../status endpoints, but
- * rendered as plain tab content inside .admin-shell rather than a
- * standalone full-screen kiosk (no header/logout/sound-announcer — those
- * only make sense on a dedicated kitchen tablet, not an admin dashboard
- * tab). station-screen.tsx itself is untouched.
+ * rendered as plain tab content inside .admin-shell. It is the board the
+ * Kitchen and Bar pages actually use, so it also polls as a backup to realtime
+ * and says new orders out loud.
  */
 export function StationBoard({
   station,
@@ -63,14 +83,54 @@ export function StationBoard({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [printing, setPrinting] = useState<string | null>(null);
   const [, setTick] = useState(0);
+  const [config, setConfig] = useState<Config>(DEFAULT_CONFIG);
+
+  useEffect(() => {
+    apiFetch(`/station/config${branchId ? `?branch_id=${branchId}` : ""}`)
+      .then((c: Config) => setConfig({ ...DEFAULT_CONFIG, ...c }))
+      .catch(() => setConfig(DEFAULT_CONFIG));
+  }, [branchId]);
+
+  const { announce, enabled, toggle, needsUnlock, unlock, test } = useAnnouncer();
 
   const previous = useRef<Map<string, StationOrder>>(new Map());
+  // The first successful load only shows what is already there. (Not "the
+  // board was empty": an empty board's first real order must still sound.)
+  const firstLoad = useRef(true);
 
   const load = useCallback(async () => {
     try {
       const query = branchId ? `?branch_id=${branchId}` : "";
       const data: StationOrder[] = await apiFetch(`/station/${station}/orders${query}`);
+
+      // Say what changed since the last fetch — a new order, items added to one,
+      // or one cancelled — so the pass hears it without watching the screen.
+      if (!firstLoad.current) {
+        const seen = previous.current;
+        for (const order of data) {
+          const before = seen.get(order.order_id);
+          const where = spokenTable(order.table_number, order.region);
+          if (!before) {
+            announce(`new-${order.order_id}`, `New order from ${where}.`);
+          } else if (order.items.length > before.items.length) {
+            const added = order.items.length - before.items.length;
+            announce(
+              `added-${order.order_id}-${order.items.length}`,
+              `${added} item${added === 1 ? "" : "s"} added to ${where}.`,
+              true,
+            );
+          }
+        }
+        for (const [id, before] of seen) {
+          if (!data.find((o) => o.order_id === id) && before.order_status === "pending") {
+            announce(`cancelled-${id}`, `Order for ${spokenTable(before.table_number)} was cancelled.`, true);
+          }
+        }
+      }
+      firstLoad.current = false;
+
       previous.current = new Map(data.map((o) => [o.order_id, o]));
       setOrders(data);
       setError(null);
@@ -79,13 +139,17 @@ export function StationBoard({
     } finally {
       setLoading(false);
     }
-  }, [station, branchId]);
+  }, [station, branchId, announce]);
 
   useEffect(() => {
     load();
+    // Backup for realtime: if that connection is not set up or quietly drops, new
+    // orders still arrive within a few seconds. Runs in a worker so a hidden tab
+    // or a sleeping-screen tablet is not slowed to once a minute.
+    return setBackgroundInterval(() => load(), 4000);
   }, [load]);
 
-  useStationRealtime(() => {
+  const realtime = useStationRealtime(() => {
     load();
   });
 
@@ -110,6 +174,18 @@ export function StationBoard({
     }
   }
 
+  async function printOrder(orderId: string) {
+    setPrinting(orderId);
+    setError(null);
+    try {
+      await printBill(orderId);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't print that bill.");
+    } finally {
+      setPrinting(null);
+    }
+  }
+
   const stationStatus = (order: StationOrder) => {
     const statuses = order.items.map((i) => i.status);
     if (statuses.every((s) => s === "served")) return "served";
@@ -124,7 +200,40 @@ export function StationBoard({
 
   return (
     <>
+      <div className="mb-3 flex flex-wrap items-center justify-end gap-3">
+        {realtime === "lost" && (
+          <span className="text-xs text-[var(--ivory-dim)]">Live link dropped, checking every few seconds.</span>
+        )}
+        <AdminSoundButton
+          enabled={enabled}
+          onToggle={toggle}
+          needsUnlock={needsUnlock}
+          onUnlock={unlock}
+          onTest={test}
+        />
+      </div>
+
       {error && <p className="admin-hold mb-3 text-sm">{error}</p>}
+
+      {(config.emergency_phone || config.fire_assembly_point || config.first_aider_name) && (
+        <p className="st-safety">
+          {config.emergency_phone && (
+            <span>
+              <b>Emergency</b> {config.emergency_phone}
+            </span>
+          )}
+          {config.fire_assembly_point && (
+            <span>
+              <b>Fire assembly</b> {config.fire_assembly_point}
+            </span>
+          )}
+          {config.first_aider_name && (
+            <span>
+              <b>First aider</b> {config.first_aider_name}
+            </span>
+          )}
+        </p>
+      )}
 
       {loading ? (
         <p className="text-sm text-[var(--ivory-dim)]">Loading orders…</p>
@@ -137,6 +246,7 @@ export function StationBoard({
               arrived.map((order) => (
                 <OrderCard
                   key={order.order_id}
+                  config={config}
                   order={order}
                   busy={busy === order.order_id}
                   action={
@@ -156,6 +266,7 @@ export function StationBoard({
               active.map((order) => (
                 <OrderCard
                   key={order.order_id}
+                  config={config}
                   order={order}
                   busy={busy === order.order_id}
                   action={
@@ -181,7 +292,7 @@ export function StationBoard({
                       <li key={order.order_id} className="px-3 py-3">
                         <div className="flex items-center gap-3">
                           <span className="flex-1 text-sm font-medium text-[var(--ivory)]">
-                            Table {order.table_number ?? "—"}
+                            {tableTitle(order.table_number)}
                             {order.seat_number && (
                               <span className="ml-1.5 text-xs font-normal text-[var(--ivory-dim)]">
                                 seat {order.seat_number}
@@ -211,10 +322,11 @@ export function StationBoard({
                           <button
                             type="button"
                             className="admin-edit"
-                            onClick={() => window.print()}
+                            disabled={printing === order.order_id}
+                            onClick={() => printOrder(order.order_id)}
                           >
                             <Printer size={13} className="mr-1 inline" />
-                            Print
+                            {printing === order.order_id ? "Preparing…" : "Print bill"}
                           </button>
                         </div>
                       </li>
@@ -259,30 +371,40 @@ function Empty({ text }: { text: string }) {
 }
 
 function OrderCard({
+  config,
   order,
   busy,
   action,
   onUndo,
 }: {
+  config: Config;
   order: StationOrder;
   busy: boolean;
   action?: { label: string; onClick: () => void };
   onUndo?: () => void;
 }) {
   const waited = minutesSince(order.created_at);
-  const waitColor = urgency(waited);
+  const waitColor = urgency(waited, config);
+
+  // Lines already made are crossed out and moved to the bottom, so when a waiter
+  // adds to an order that is part-done the pass sees at a glance what is new and
+  // still to make, instead of re-reading dishes that have already gone.
+  const isFinished = (item: StationItem) => item.status === "ready" || item.status === "served";
+  const anyFinished = order.items.some(isFinished);
+  const isNew = (item: StationItem) => anyFinished && item.status === "pending";
+  const lines = [...order.items].sort((a, b) => Number(isFinished(a)) - Number(isFinished(b)));
 
   return (
     <div className="rounded-[3px] border border-[var(--gold-line)] bg-[var(--panel)] p-4">
       <div className="flex items-start justify-between gap-3">
         <div>
           <p className="font-display text-xl text-[var(--ivory)]">
-            Table {order.table_number ?? "—"}
+            {tableTitle(order.table_number)}
           </p>
           <p className="mt-0.5 text-xs text-[var(--ivory-dim)]">
             {order.region && `${order.region} · `}
             {order.seat_number && `Seat ${order.seat_number} · `}
-            {order.placed_by_name ?? "customer"}
+            {order.customer_name ?? order.placed_by_name ?? "customer"}
           </p>
         </div>
         <span className={`flex shrink-0 items-center gap-1 text-sm font-medium ${waitColor}`}>
@@ -301,16 +423,39 @@ function OrderCard({
       )}
 
       <ul className="mt-3 space-y-1.5">
-        {order.items.map((item) => (
-          <li key={item.id} className="flex items-baseline gap-3">
-            <span className="w-7 shrink-0 text-lg font-semibold tabular-nums text-[var(--ivory)]">
-              {item.quantity}×
-            </span>
-            <span className="flex-1 text-[15px] text-[var(--ivory-dim)]">
-              {item.menu_item_title ?? "Item"}
-            </span>
-          </li>
-        ))}
+        {lines.map((item) => {
+          const finished = isFinished(item);
+          return (
+            <li key={item.id} className="flex items-baseline gap-3">
+              <span
+                className={`w-7 shrink-0 text-lg font-semibold tabular-nums ${
+                  finished ? "text-[var(--ivory-dim)] line-through" : "text-[var(--ivory)]"
+                }`}
+              >
+                {item.quantity}×
+              </span>
+              <span
+                className={`flex-1 text-[15px] ${
+                  finished
+                    ? "text-[var(--ivory-dim)] line-through decoration-[var(--ivory-dim)]"
+                    : "text-[var(--ivory)]"
+                }`}
+              >
+                {item.menu_item_title ?? "Item"}
+              </span>
+              {finished && (
+                <span className="shrink-0 text-[11px] uppercase tracking-[0.12em] text-[var(--ivory-dim)]">
+                  {item.status === "served" ? "served" : "ready"}
+                </span>
+              )}
+              {isNew(item) && (
+                <span className="shrink-0 rounded-full bg-[var(--gold)] px-2 py-0.5 text-[11px] font-semibold text-[var(--on-gold,#0e0e0e)]">
+                  NEW
+                </span>
+              )}
+            </li>
+          );
+        })}
       </ul>
 
       {order.special_request && (

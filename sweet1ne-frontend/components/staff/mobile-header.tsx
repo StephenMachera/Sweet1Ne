@@ -56,7 +56,7 @@ export function MobileHeader({
              equivalent (it isn't scoped to one), so this is the one
              deliberate addition rather than a one-for-one copy. */}
           {branchName && (
-            <p className="mt-1 text-center text-[0.58rem] font-semibold uppercase tracking-[0.2em] text-[rgba(201,162,74,0.65)]">
+            <p className="mt-1 text-center text-[0.58rem] font-semibold uppercase tracking-[0.2em] text-[rgba(var(--gold-rgb,201,162,74),0.65)]">
               {branchName}
             </p>
           )}

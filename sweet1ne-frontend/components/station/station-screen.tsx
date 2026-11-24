@@ -10,6 +10,7 @@ import { useStationRealtime } from "@/lib/use-station-realtime";
 import { setBackgroundInterval } from "@/lib/background-interval";
 import { useAnnouncer, SoundControls } from "@/components/kitchen/announcer";
 import { AdminLoading } from "@/components/admin/admin-loading";
+import { spokenTable, tableTitle } from "@/lib/table-label";
 
 type StationItem = {
   id: string;
@@ -94,9 +95,7 @@ export function StationScreen({
       const seen = previous.current;
       for (const order of data) {
         const before = seen.get(order.order_id);
-        const where = order.table_number
-          ? `table ${order.table_number}${order.region ? `, ${order.region}` : ""}`
-          : "a table";
+        const where = spokenTable(order.table_number, order.region);
 
         if (!before) {
           // Skip the very first load — nobody wants every open order read out.
@@ -115,7 +114,7 @@ export function StationScreen({
 
       for (const [id, before] of seen) {
         if (!data.find((o) => o.order_id === id) && before.order_status === "pending") {
-          const where = before.table_number ? `table ${before.table_number}` : "a table";
+          const where = spokenTable(before.table_number);
           announce(`cancelled-${id}`, `Order for ${where} was cancelled.`, true);
         }
       }
@@ -316,7 +315,7 @@ export function StationScreen({
                         <li key={order.order_id} className="px-4 py-3">
                           <div className="flex items-center gap-3">
                             <span className="flex-1 text-sm font-medium text-[var(--ivory)]">
-                              Table {order.table_number ?? "—"}
+                              {tableTitle(order.table_number)}
                               {order.seat_number && (
                                 <span className="ml-1.5 text-xs font-normal text-[var(--ivory-dim)]">
                                   seat {order.seat_number}
@@ -425,7 +424,7 @@ function OrderCard({
     <div className={`rounded-xl border border-[var(--gold-line)] bg-[var(--panel)] p-4 ${ring}`}>
       <div className="flex items-start justify-between gap-3">
         <div>
-          <p className="font-display text-xl text-[var(--ivory)]">Table {order.table_number ?? "—"}</p>
+          <p className="font-display text-xl text-[var(--ivory)]">{tableTitle(order.table_number)}</p>
           <p className="mt-0.5 text-xs text-[var(--ivory-dim)]">
             {order.region && `${order.region} · `}
             {order.seat_number && `Seat ${order.seat_number} · `}

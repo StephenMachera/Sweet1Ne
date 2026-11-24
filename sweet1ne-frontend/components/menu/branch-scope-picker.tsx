@@ -7,15 +7,17 @@ export function BranchScopePicker({
   branches,
   scope,
   onChange,
+  className = "admin-places",
 }: {
   branches: Branch[];
   scope: Scope;
   onChange: (scope: Scope) => void;
+  className?: string;
 }) {
   const isEverything = scope.branchId === null && !scope.sharedOnly;
 
   return (
-    <div className="admin-places" role="group" aria-label="Showing">
+    <div className={className} role="group" aria-label="Showing">
       <button
         type="button"
         className={isEverything ? "is-on" : undefined}

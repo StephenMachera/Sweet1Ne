@@ -49,6 +49,9 @@ export function FloorAdminPage({
   const permission = station === "kitchen" ? "access_kitchen" : "access_bar";
   const canAccess = hasPermission(me, permission);
   const canAdvance = hasPermission(me, "update_order_status");
+  // A chef or bartender (this station's screen plus the right to move orders on,
+  // but not a super admin) just needs the board: no Tickets / 86 cards on top.
+  const stationStaff = canAccess && canAdvance && !me?.is_super_admin;
 
   const [branches, setBranches] = useState<Branch[]>([]);
   const [branchFilter, setBranchFilter] = useState(lockedBranch?.id ?? "");
@@ -122,36 +125,38 @@ export function FloorAdminPage({
       <h1>{config.title}</h1>
       <p className="admin-dek">{config.dek}</p>
 
-      <section className="admin-board tight" aria-label={config.title}>
-        <article className="admin-card is-wait">
-          <h2>Tickets</h2>
-          <p className="admin-stat admin-hold">Live</p>
-          <p>
-            {lockedBranch
-              ? "Real orders from the floor, not Toast."
-              : "Real orders from the floor, not Toast — every branch shown here."}
-          </p>
-          <div className="admin-acts">
-            {toastBranches
-              .filter((b) => b.settings?.toast)
-              .map((b) => (
-                <a key={b.id} className="admin-act" href={b.settings!.toast} target="_blank" rel="noreferrer">
-                  {lockedBranch ? "Toast" : `${b.name} Toast`}
-                </a>
-              ))}
-          </div>
-        </article>
-        <article className="admin-card">
-          <h2>{config.eightyLabel}</h2>
-          <p className="admin-stat">{eightyCount ?? "—"}</p>
-          <p>{config.eightyCopy}</p>
-          <div className="admin-acts">
-            <Link className="admin-act" href={`${basePath}/menu/manage`}>
-              Menu
-            </Link>
-          </div>
-        </article>
-      </section>
+      {!stationStaff && (
+        <section className="admin-board tight" aria-label={config.title}>
+          <article className="admin-card is-wait">
+            <h2>Tickets</h2>
+            <p className="admin-stat admin-hold">Live</p>
+            <p>
+              {lockedBranch
+                ? "Real orders from the floor, not Toast."
+                : "Real orders from the floor, not Toast — every branch shown here."}
+            </p>
+            <div className="admin-acts">
+              {toastBranches
+                .filter((b) => b.settings?.toast)
+                .map((b) => (
+                  <a key={b.id} className="admin-act" href={b.settings!.toast} target="_blank" rel="noreferrer">
+                    {lockedBranch ? "Toast" : `${b.name} Toast`}
+                  </a>
+                ))}
+            </div>
+          </article>
+          <article className="admin-card">
+            <h2>{config.eightyLabel}</h2>
+            <p className="admin-stat">{eightyCount ?? "—"}</p>
+            <p>{config.eightyCopy}</p>
+            <div className="admin-acts">
+              <Link className="admin-act" href={`${basePath}/menu/manage`}>
+                Menu
+              </Link>
+            </div>
+          </article>
+        </section>
+      )}
 
       <div className="admin-cats" role="group" aria-label="View">
         <button type="button" className={view === "tickets" ? "is-on" : undefined} onClick={() => setView("tickets")}>

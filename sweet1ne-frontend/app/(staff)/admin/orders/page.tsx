@@ -8,8 +8,11 @@ import { apiFetch } from "@/lib/api";
 import { useMe, hasPermission } from "@/lib/use-me";
 import { AdminSoundButton, useAnnouncer } from "@/components/kitchen/announcer";
 import { setBackgroundInterval } from "@/lib/background-interval";
-import { OrderSummary } from "@/components/orders/order-summary";
+import { OrderStats } from "@/components/orders/order-stats";
+import { ScrollRow } from "@/components/ui/scroll-row";
+import { ItemStatus } from "@/components/orders/item-status";
 import { AdminLoading } from "@/components/admin/admin-loading";
+import { spokenTable, tableTitle } from "@/lib/table-label";
 
 type OrderItem = {
   id: string;
@@ -19,6 +22,7 @@ type OrderItem = {
   unit_price: number;
   total_price: number;
   created_at?: string;
+  status?: string;
 };
 
 type Order = {
@@ -45,17 +49,6 @@ type Branch = { id: string; name: string; settings?: { toast?: string } };
 type Channel = "all" | "collection" | "table";
 
 const gbp = new Intl.NumberFormat("en-GB", { style: "currency", currency: "GBP" });
-
-// Dark, monochrome-plus-gold equivalents of the light STATUS_STYLES —
-// same statuses, same meaning, just matching the rest of the admin theme
-// instead of introducing colors (red/green/etc) that don't exist there.
-const STATUS_STYLES: Record<string, string> = {
-  pending: "border border-[var(--gold-line)] text-[var(--gold)]",
-  in_progress: "bg-[var(--gold)] text-[#0e0e0e]",
-  ready: "border border-[var(--gold)] text-[var(--gold)]",
-  completed: "text-[var(--ivory-dim)]",
-  cancelled: "text-[var(--ivory-dim)] line-through",
-};
 
 const PERIODS = [
   { key: "daily", label: "Today" },
@@ -100,7 +93,7 @@ export default function AdminOrdersPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const canView = hasPermission(me, "view_orders");
+  const canView = hasPermission(me, "view_orders") || hasPermission(me, "view_own_orders");
   const canVoid = hasPermission(me, "void_orders");
 
   // Which pending orders have already been chimed for, independent of
@@ -129,7 +122,7 @@ export default function AdminOrdersPage() {
           for (const order of data) {
             if (order.status !== "pending" || announced.current.has(order.id)) continue;
             announced.current.add(order.id);
-            const where = order.table_number ? `table ${order.table_number}` : "a table";
+            const where = spokenTable(order.table_number);
             const branchNote = order.branch_name ? ` at ${order.branch_name}` : "";
             announce(`new-${order.id}`, `New order from ${where}${branchNote}.`);
           }
@@ -214,27 +207,6 @@ export default function AdminOrdersPage() {
   const liveCount = orders.filter((o) => o.status === "pending" || o.status === "in_progress" || o.status === "ready").length;
   const unreadCount = orders.filter((o) => !o.is_read).length;
 
-  function ordersTable(list: Order[]) {
-    return (
-      <div className="admin-data-panel">
-        <table className="admin-sheet">
-          <thead>
-            <tr>
-              <th>Time</th>
-              <th>Restaurant</th>
-              <th>Channel</th>
-              <th>For</th>
-              <th>Status</th>
-              <th>Total</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>{list.map(renderOrder)}</tbody>
-        </table>
-      </div>
-    );
-  }
-
   function renderOrder(order: Order) {
     const expanded = expandedId === order.id;
     const closed = order.status === "completed" || order.status === "cancelled";
@@ -248,82 +220,80 @@ export default function AdminOrdersPage() {
 
     return (
       <Fragment key={order.id}>
-        <tr className={unread ? "is-unread" : undefined}>
-          <td className="admin-muted">{timeOf(order.created_at)}</td>
-          <td className="admin-muted">{order.branch_name ?? "—"}</td>
-          <td className="admin-muted">Table</td>
+        <tr className={`od-row${unread ? " is-unread" : ""}${expanded ? " is-open" : ""}`} onClick={toggleExpand}>
           <td>
-            <span className="admin-name" style={unread ? { fontWeight: 700 } : undefined}>
-              {unread && (
-                <span
-                  aria-hidden
-                  style={{
-                    display: "inline-block",
-                    width: 7,
-                    height: 7,
-                    borderRadius: "50%",
-                    background: "#c9a24a",
-                    marginRight: 7,
-                  }}
-                />
-              )}
-              {order.table_number ? `Table ${order.table_number}` : "Table"}
+            <span className="od-name">
+              {unread && <span className="od-dot" aria-label="New" />}
+              {tableTitle(order.table_number)}
             </span>
-            <div className="admin-muted">
-              {order.placed_by_name ? order.placed_by_name : "QR order"}
-            </div>
+            <span className="od-by">{order.placed_by_name ?? "QR order"}</span>
           </td>
+          <td className="od-muted od-hide-sm">{order.branch_name ?? "—"}</td>
+          <td className="od-muted od-hide-sm">{timeOf(order.created_at)}</td>
           <td>
-            <span
-              className={`rounded-full px-2 py-0.5 text-[11px] font-medium capitalize ${
-                STATUS_STYLES[order.status] ?? "text-[var(--ivory-dim)]"
-              }`}
-            >
+            <span className="od-pill" data-status={order.status}>
               {order.status.replace("_", " ")}
             </span>
           </td>
-          <td className="admin-price">{gbp.format(order.total_amount)}</td>
-          <td>
+          <td className="od-total">{gbp.format(order.total_amount)}</td>
+          <td className="od-chev">
             <button
               type="button"
-              className="admin-edit"
               aria-label={expanded ? "Hide details" : "See more"}
-              onClick={toggleExpand}
+              aria-expanded={expanded}
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleExpand();
+              }}
             >
-              <ChevronDown size={16} className={`inline transition-transform ${expanded ? "rotate-180" : ""}`} />
+              <ChevronDown size={16} className={expanded ? "rotate-180" : ""} />
             </button>
           </td>
         </tr>
         {expanded && (
-          <tr>
-            <td colSpan={7} className="border-t border-[var(--gold-line)] bg-[#080808]">
-              <p className="mb-3 font-mono text-[11px] text-[var(--ivory-dim)]">Order {order.id}</p>
+          <tr className="od-detail-row">
+            <td colSpan={6}>
+              <div className="od-detail">
+                <div>
+                  <ul className="od-items">
+                    {order.order_items.map((line) => (
+                      <li key={line.id}>
+                        <span className="od-qty">{line.quantity}×</span>
+                        <span className="od-item-name">{line.menu_item_title ?? "Item"}</span>
+                        <ItemStatus status={line.status} />
+                        <span className="od-line-total">{gbp.format(line.total_price)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="od-sum">
+                    <span>Total</span>
+                    <strong>{gbp.format(order.total_amount)}</strong>
+                  </p>
+                </div>
 
-              <ul className="space-y-2">
-                {order.order_items.map((line) => (
-                  <li key={line.id} className="flex items-center gap-3 text-sm">
-                    <span className="w-6 shrink-0 tabular-nums text-[var(--ivory-dim)]">
-                      {line.quantity}×
-                    </span>
-                    <span className="flex-1 truncate text-[var(--ivory)]">
-                      {line.menu_item_title ?? "Item"}
-                    </span>
-                    <span className="tabular-nums text-[var(--ivory)]">{gbp.format(line.total_price)}</span>
-                  </li>
-                ))}
-              </ul>
-
-              {order.special_request && (
-                <p className="mt-3 rounded-lg border border-[var(--gold-line)] px-3 py-2 text-sm text-[var(--gold)]">
-                  {order.special_request}
-                </p>
-              )}
-
-              {canVoid && !closed && (
-                <button type="button" onClick={() => voidOrder(order)} className="admin-book mt-4">
-                  Void order
-                </button>
-              )}
+                <aside className="od-meta">
+                  <dl>
+                    <dt>Order</dt>
+                    <dd className="od-mono">{order.id.slice(0, 8).toUpperCase()}</dd>
+                    <dt>Placed by</dt>
+                    <dd>{order.placed_by_name ?? "Guest (QR)"}</dd>
+                    <dt>At</dt>
+                    <dd>{timeOf(order.created_at)}</dd>
+                    {order.branch_name && (
+                      <>
+                        <dt>Branch</dt>
+                        <dd>{order.branch_name}</dd>
+                      </>
+                    )}
+                  </dl>
+                  {order.special_request && <p className="od-note">{order.special_request}</p>}
+                  {canVoid && !closed && (
+                    <button type="button" onClick={() => voidOrder(order)} className="admin-edit od-void">
+                      Void order
+                    </button>
+                  )}
+                </aside>
+              </div>
             </td>
           </tr>
         )}
@@ -331,27 +301,38 @@ export default function AdminOrdersPage() {
     );
   }
 
+  function ordersTable(list: Order[]) {
+    return (
+      <div className="od-table-wrap">
+        <table className="od-table">
+          <thead>
+            <tr>
+              <th>Order</th>
+              <th className="od-hide-sm">Branch</th>
+              <th className="od-hide-sm">Time</th>
+              <th>Status</th>
+              <th className="od-right">Total</th>
+              <th aria-label="Details" />
+            </tr>
+          </thead>
+          <tbody>{list.map(renderOrder)}</tbody>
+        </table>
+      </div>
+    );
+  }
+
   return (
     <>
-      <div className="admin-top">
-        <div className="admin-places" role="group" aria-label="Branch">
-          <button
-            type="button"
-            className={branchFilter === "" ? "is-on" : undefined}
-            onClick={() => setBranchFilter("")}
-          >
-            All branches
-          </button>
-          {branches.map((b) => (
-            <button
-              key={b.id}
-              type="button"
-              className={branchFilter === b.id ? "is-on" : undefined}
-              onClick={() => setBranchFilter(branchFilter === b.id ? "" : b.id)}
-            >
-              {b.name}
-            </button>
-          ))}
+      <header className="od-head">
+        <div>
+          <h1>Orders</h1>
+          <p className="od-sub">
+            {liveCount > 0 ? <strong>{liveCount} live</strong> : "Nothing live"}
+            {" · "}
+            {visible.length} order{visible.length === 1 ? "" : "s"}
+            {unreadCount > 0 && ` · ${unreadCount} new`}
+            {visible.length === 200 && " (showing the most recent 200)"}
+          </p>
         </div>
         <AdminSoundButton
           enabled={enabled}
@@ -360,106 +341,55 @@ export default function AdminOrdersPage() {
           onUnlock={unlock}
           onTest={test}
         />
-        <p className="admin-who">{me?.email ?? "—"}</p>
-      </div>
-
-      <h1>Orders</h1>
-      <p className="admin-dek">
-        {unreadCount > 0 ? `${unreadCount} new · ` : ""}
-        {visible.length} ticket{visible.length === 1 ? "" : "s"}
-        {visible.length === 200 && " (showing the most recent 200)"}
-      </p>
+      </header>
 
       {error && <p className="admin-hold mb-3 text-sm">{error}</p>}
 
-      <section className="admin-board tight" aria-label="Order sources">
-        {channel !== "table" && (
-          <article className="admin-card">
-            <h2>Collection</h2>
-            <p className="admin-stat admin-hold">Live</p>
-            <p>Guests order on Toast. Tickets list here when the API is connected.</p>
-            <div className="admin-acts">
-              {branches
-                .filter((b) => (!branchFilter || branchFilter === b.id) && b.settings?.toast)
-                .map((b) => (
-                  <a key={b.id} className="admin-book" href={b.settings!.toast} target="_blank" rel="noopener">
-                    {b.name} Toast
-                  </a>
-                ))}
-            </div>
-          </article>
-        )}
-        {channel !== "collection" && (
-          <article className="admin-card">
-            <h2>Table</h2>
-            <p className="admin-stat">{liveCount}</p>
-            <p>Guests scan the table&rsquo;s QR code, or a waiter places the order for them.</p>
-            <Link className="admin-act" href="/admin/qr">
-              QR Codes
-            </Link>
-          </article>
-        )}
-      </section>
+      {orders.length > 0 && !lookupResult && <OrderStats orders={orders} />}
 
-      <div className="admin-cats is-spread" role="group" aria-label="Channel">
-        <button type="button" className={channel === "all" ? "is-on" : undefined} onClick={() => setChannel("all")}>
-          All
-        </button>
-        <button
-          type="button"
-          className={channel === "collection" ? "is-on" : undefined}
-          onClick={() => setChannel("collection")}
-        >
-          Collection
-        </button>
-        <button
-          type="button"
-          className={channel === "table" ? "is-on" : undefined}
-          onClick={() => setChannel("table")}
-        >
-          Table
-        </button>
-      </div>
-
-      {channel === "collection" ? (
-        <p className="admin-empty">
-          Collection tickets aren&rsquo;t in this system yet — open Toast above to see them.
-        </p>
-      ) : (
-        <>
-          <form onSubmit={lookup} className="admin-tools">
-            <input
-              className="flex-1"
-              value={lookupId}
-              onChange={(e) => setLookupId(e.target.value)}
-              placeholder="Look up an order by number…"
-            />
-            <button type="submit" className="admin-book">
-              Find
+      <section className="od-toolbar" aria-label="Find and filter orders">
+        <form onSubmit={lookup} className="od-search">
+          <input
+            value={lookupId}
+            onChange={(e) => setLookupId(e.target.value)}
+            placeholder="Look up an order by number…"
+            aria-label="Order number"
+          />
+          <button type="submit" className="admin-book">
+            Find
+          </button>
+          {lookupResult && (
+            <button
+              type="button"
+              className="admin-edit"
+              onClick={() => {
+                setLookupResult(null);
+                setLookupId("");
+                setExpandedId(null);
+              }}
+            >
+              Clear
             </button>
-            {lookupResult && (
-              <button
-                type="button"
-                className="admin-book"
-                onClick={() => {
-                  setLookupResult(null);
-                  setLookupId("");
-                  setExpandedId(null);
-                }}
-              >
-                Clear
-              </button>
-            )}
-          </form>
+          )}
+        </form>
 
-          {lookupResult ? (
-            <>
-              <p className="admin-dek">Showing one order — clear the search to go back.</p>
-              {ordersTable([lookupResult])}
-            </>
-          ) : (
-            <>
-              <div className="admin-cats is-spread" role="group" aria-label="Period">
+        {!lookupResult && (
+          <div className="od-filters">
+            <div className="od-filter">
+              <span>Branch</span>
+              <select value={branchFilter} onChange={(e) => setBranchFilter(e.target.value)} aria-label="Branch">
+                <option value="">All branches</option>
+                {branches.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="od-filter">
+              <span>Period</span>
+              <ScrollRow className="od-seg no-scrollbar">
                 {PERIODS.map((p) => (
                   <button
                     key={p.key}
@@ -470,34 +400,93 @@ export default function AdminOrdersPage() {
                     {p.label}
                   </button>
                 ))}
-              </div>
+              </ScrollRow>
+            </div>
 
-              {orders.length > 0 && <OrderSummary orders={orders} tone="admin" />}
-
-              <div className="admin-cats is-spread" role="group" aria-label="Status">
-                {STATUSES.map((s) => (
+            <div className="od-filter">
+              <span>Status</span>
+              <ScrollRow className="od-seg no-scrollbar">
+                {STATUSES.map((st) => (
                   <button
-                    key={s.key}
+                    key={st.key}
                     type="button"
-                    className={status === s.key ? "is-on" : undefined}
-                    onClick={() => setStatus(s.key)}
+                    className={status === st.key ? "is-on" : undefined}
+                    onClick={() => setStatus(st.key)}
                   >
-                    {s.label}
+                    {st.label}
                   </button>
                 ))}
-              </div>
+              </ScrollRow>
+            </div>
 
-              {loading ? (
-                <AdminLoading />
-              ) : visible.length === 0 ? (
-                <p className="admin-empty">No orders match these filters.</p>
-              ) : (
-                ordersTable(visible)
-              )}
-            </>
+            <div className="od-filter">
+              <span>Channel</span>
+              <ScrollRow className="od-seg no-scrollbar">
+                {(["all", "table", "collection"] as Channel[]).map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    className={channel === c ? "is-on" : undefined}
+                    onClick={() => setChannel(c)}
+                  >
+                    {c === "all" ? "All" : c === "table" ? "Table" : "Collection"}
+                  </button>
+                ))}
+              </ScrollRow>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {channel !== "collection" && (
+        <>
+          {lookupResult && <p className="od-muted od-pad">Showing one order. Clear the search to go back.</p>}
+          {loading ? (
+            <AdminLoading />
+          ) : visible.length === 0 ? (
+            <p className="od-empty">No orders match these filters.</p>
+          ) : (
+            ordersTable(visible)
           )}
         </>
       )}
+
+      {channel === "collection" && (
+        <p className="od-empty">
+          Collection tickets aren&rsquo;t in this system yet. Open Toast below to see them.
+        </p>
+      )}
+
+      <section className="od-sources" aria-label="Order sources">
+        {channel !== "collection" && (
+          <div className="od-source">
+            <div>
+              <strong>Table orders · {liveCount} live</strong>
+              <span>Guests scan the table&rsquo;s QR code, or a waiter places the order for them.</span>
+            </div>
+            <Link className="admin-act" href="/admin/qr">
+              QR Codes
+            </Link>
+          </div>
+        )}
+        {channel !== "table" && (
+          <div className="od-source">
+            <div>
+              <strong>Collection</strong>
+              <span>Guests order on Toast. Tickets list here when the API is connected.</span>
+            </div>
+            <div className="od-source-links">
+              {branches
+                .filter((b) => (!branchFilter || branchFilter === b.id) && b.settings?.toast)
+                .map((b) => (
+                  <a key={b.id} className="admin-book" href={b.settings!.toast} target="_blank" rel="noopener">
+                    {b.name} Toast
+                  </a>
+                ))}
+            </div>
+          </div>
+        )}
+      </section>
     </>
   );
 }

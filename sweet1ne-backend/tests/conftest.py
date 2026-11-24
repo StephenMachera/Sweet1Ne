@@ -120,7 +120,7 @@ def permissions(db) -> dict[str, Permission]:
         "manage_tables",
         "view_staff_pay",
         "view_orders",
-        "view_all_orders",
+        "view_own_orders",
         "place_orders",
         "edit_orders",
         "void_orders",
@@ -195,7 +195,6 @@ def manager(db, tenant, branches, permissions) -> Staff:
             "manage_staff",
             "view_staff_pay",
             "view_orders",
-            "view_all_orders",
             "manage_tables",
             "access_reports",
         ],
@@ -234,7 +233,7 @@ def waiter(db, tenant, branches, permissions) -> Staff:
         db,
         tenant,
         "Waiter",
-        ["view_menu", "place_orders", "view_orders"],
+        ["view_menu", "place_orders", "view_own_orders"],
         permissions,
     )
     return make_staff(db, tenant, role, downtown, "waiter@test.com")

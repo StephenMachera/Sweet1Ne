@@ -22,6 +22,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { StaffMember } from "./staff-form";
+import { PasswordPanel } from "@/components/staff/password-panel";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL!;
 const gbp = new Intl.NumberFormat("en-GB", { style: "currency", currency: "GBP" });
@@ -82,7 +83,7 @@ function Field({
     <div className="flex items-start gap-3">
       <span
         className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
-          dark ? "bg-[rgba(201,162,74,0.14)] text-[var(--gold)]" : tones[tone]
+          dark ? "bg-[rgba(var(--gold-rgb,201,162,74),0.14)] text-[var(--gold)]" : tones[tone]
         }`}
       >
         <Icon size={15} />
@@ -117,7 +118,7 @@ function SectionCard({
   if (dark) {
     return (
       <div className="overflow-hidden rounded-xl border border-[var(--gold-line)] bg-[var(--panel)]">
-        <div className="border-b border-[var(--gold-line)] bg-[rgba(201,162,74,0.1)] px-4 py-2.5 text-[var(--gold)]">
+        <div className="border-b border-[var(--gold-line)] bg-[rgba(var(--gold-rgb,201,162,74),0.1)] px-4 py-2.5 text-[var(--gold)]">
           <span className="text-[11px] font-medium uppercase tracking-[0.14em]">{title}</span>
         </div>
         <div className="grid gap-4 p-4 sm:grid-cols-2">{children}</div>
@@ -276,7 +277,7 @@ export function StaffDetail({
                 htmlFor={`pic-${member.id}`}
                 className={`absolute -bottom-1 -right-1 flex h-9 w-9 cursor-pointer items-center justify-center rounded-full shadow-md ring-2 transition-colors ${
                   isAdmin
-                    ? "bg-[var(--gold)] text-[#0e0e0e] ring-[var(--panel-2)] hover:opacity-90"
+                    ? "bg-[var(--gold)] text-[var(--on-gold,#0e0e0e)] ring-[var(--panel-2)] hover:opacity-90"
                     : "bg-teal text-white ring-white hover:bg-teal/90"
                 }`}
                 title="Change photo"
@@ -456,7 +457,7 @@ export function StaffDetail({
             <div
               className={
                 isAdmin
-                  ? "border-b border-[var(--gold-line)] bg-[rgba(201,162,74,0.1)] px-4 py-2.5 text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--gold)]"
+                  ? "border-b border-[var(--gold-line)] bg-[rgba(var(--gold-rgb,201,162,74),0.1)] px-4 py-2.5 text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--gold)]"
                   : "border-b border-ink/6 bg-teal-soft px-4 py-2.5 text-[11px] font-medium uppercase tracking-[0.14em] text-teal"
               }
             >
@@ -518,7 +519,7 @@ export function StaffDetail({
             <div
               className={
                 isAdmin
-                  ? "border-b border-[var(--gold-line)] bg-[rgba(201,162,74,0.1)] px-4 py-2.5 text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--gold)]"
+                  ? "border-b border-[var(--gold-line)] bg-[rgba(var(--gold-rgb,201,162,74),0.1)] px-4 py-2.5 text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--gold)]"
                   : "border-b border-ink/6 bg-violet-soft px-4 py-2.5 text-[11px] font-medium uppercase tracking-[0.14em] text-violet"
               }
             >
@@ -628,7 +629,7 @@ export function StaffDetail({
               <div
                 className={
                   isAdmin
-                    ? "border-b border-[var(--gold-line)] bg-[rgba(201,162,74,0.1)] px-4 py-2.5 text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--gold)]"
+                    ? "border-b border-[var(--gold-line)] bg-[rgba(var(--gold-rgb,201,162,74),0.1)] px-4 py-2.5 text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--gold)]"
                     : "border-b border-ink/6 bg-gold-soft px-4 py-2.5 text-[11px] font-medium uppercase tracking-[0.14em] text-[#8a6a28]"
                 }
               >
@@ -678,6 +679,7 @@ export function StaffDetail({
           )}
         </div>
       ) : (
+        <>
         <div className="grid gap-4 lg:grid-cols-2">
           <SectionCard title="Personal & contact" accent="bg-teal-soft text-teal" dark={isAdmin}>
             <Field icon={Mail} label="Email" value={member.email} tone="teal" dark={isAdmin} />
@@ -775,7 +777,7 @@ export function StaffDetail({
                 <span
                   className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
                     isAdmin
-                      ? "bg-[rgba(201,162,74,0.14)] text-[var(--gold)]"
+                      ? "bg-[rgba(var(--gold-rgb,201,162,74),0.14)] text-[var(--gold)]"
                       : member.right_to_work_verified
                         ? "bg-sage-soft text-sage"
                         : "bg-ember-soft text-ember"
@@ -809,6 +811,8 @@ export function StaffDetail({
             </SectionCard>
           )}
         </div>
+        <PasswordPanel staffId={member.id} name={member.full_name ?? member.email} email={member.email} />
+        </>
       )}
     </div>
   );

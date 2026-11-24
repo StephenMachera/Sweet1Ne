@@ -1,21 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  Line,
-  LineChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
-import { ChevronLeft } from "lucide-react";
+import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { ChevronLeft, MailCheck, MailOpen, MousePointerClick, Send } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { AdminLoading } from "@/components/admin/admin-loading";
+import { ScrollRow } from "@/components/ui/scroll-row";
 
 type Summary = {
   attempted: number;
@@ -79,28 +69,20 @@ const DAY_RANGES = [
   { key: 90, label: "90 days" },
 ];
 
-// Colors below were run through the dataviz skill's palette validator
-// against this admin's own dark chart surface (#0c0c0c) — the brand gold
-// at full brightness (--gold, #c9a24a) reads too light to pass the
-// dark-mode categorical lightness band, so the actual data marks use a
-// darker ordinal step of the same hue instead; literal brand gold stays
-// for chrome (borders, headings) only, never as a chart fill.
-// Funnel stages, light → dark, one hue (validated --ordinal, all pass).
-const GOLD_ORDINAL = ["#f0dca8", "#dcb66b", "#c9a24a", "#8a6a2e"];
-// Opens vs clicks — validated categorical pair (CVD ΔE 25.9, normal ΔE 26.7).
-const SERIES_OPENS = "#a37d2e";
+// Chart colours come from the theme, so the lines and labels read in both the
+// dark and the light admin. Opens use the accent; clicks a contrasting blue.
+const SERIES_OPENS = "var(--gold, #c9a24a)";
 const SERIES_CLICKS = "#3987e5";
 
-const CHART_INK = "#e5e2e1";
-const CHART_MUTED = "rgba(229, 226, 225, 0.58)";
-const CHART_GRID = "rgba(229, 226, 225, 0.08)";
+const CHART_MUTED = "var(--ivory-dim, rgba(229, 226, 225, 0.6))";
+const CHART_GRID = "rgba(128, 128, 128, 0.22)";
 
 const TOOLTIP_STYLE = {
-  background: "#0c0c0c",
-  border: "1px solid rgba(201, 162, 74, 0.35)",
-  borderRadius: 6,
+  background: "var(--panel, #0c0c0c)",
+  border: "1px solid var(--gold-line, rgba(201, 162, 74, 0.35))",
+  borderRadius: 10,
   fontSize: 12,
-  color: CHART_INK,
+  color: "var(--ivory, #e5e2e1)",
 };
 
 const RECIPIENT_FILTERS = [
@@ -133,23 +115,59 @@ function fmtDate(iso: string | null): string {
   });
 }
 
-/** The overview and every campaign row share this shape — one place to
- * render Sent/Delivered/Opened/Clicked with their rates as muted asides. */
-function RateCell({
-  count,
-  rate,
-  of,
-}: {
-  count: number;
-  rate: number | null;
-  of: string;
-}) {
+const STEP_ICON = { Sent: Send, Delivered: MailCheck, Opened: MailOpen, Clicked: MousePointerClick } as const;
+
+/** Sent, delivered, opened, clicked as a funnel: each bar is its share of what
+ *  was sent, and under it how many of the step before it carried on. */
+function Funnel({ steps }: { steps: FunnelStep[] }) {
+  const top = Math.max(steps[0]?.count ?? 0, 1);
   return (
-    <td>
-      {count}{" "}
-      <span className="admin-muted text-xs">
-        ({pct(rate)} of {of})
+    <ol className="mk-funnel">
+      {steps.map((step, i) => {
+        const Icon = STEP_ICON[step.step as keyof typeof STEP_ICON] ?? Send;
+        const prev = i === 0 ? null : steps[i - 1].count;
+        const carried = prev && prev > 0 ? Math.round((step.count / prev) * 1000) / 10 : null;
+        return (
+          <li key={step.step} style={{ ["--w" as string]: `${Math.max((step.count / top) * 100, step.count ? 4 : 0)}%`, ["--i" as string]: i }}>
+            <span className="mk-funnel-ic">
+              <Icon size={16} />
+            </span>
+            <span className="mk-funnel-body">
+              <span className="mk-funnel-top">
+                <b>{step.step}</b>
+                <strong>{step.count.toLocaleString("en-GB")}</strong>
+              </span>
+              <span className="mk-funnel-bar">
+                <i />
+              </span>
+              <small>{carried === null ? "everything that went out" : `${carried}% of ${steps[i - 1].step.toLowerCase()}`}</small>
+            </span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+/** Bounces and spam complaints: quiet while there are none, a warning when there are. */
+function Health({ bounced, complained, bounceRate }: { bounced: number; complained: number; bounceRate: number | null }) {
+  return (
+    <div className="mk-health">
+      <span className={bounced > 0 ? "is-warn" : undefined}>
+        <b>{bounced.toLocaleString("en-GB")}</b> bounced{bounceRate !== null && ` (${pct(bounceRate)})`}
       </span>
+      <span className={complained > 0 ? "is-warn" : undefined}>
+        <b>{complained.toLocaleString("en-GB")}</b> marked as spam
+      </span>
+    </div>
+  );
+}
+
+function Rate({ count, rate }: { count: number; rate: number | null }) {
+  return (
+    <td className="od-rate">
+      {count.toLocaleString("en-GB")}
+      <small>{pct(rate)}</small>
     </td>
   );
 }
@@ -175,9 +193,7 @@ export function EmailActivityPane() {
         setCampaigns(camps.items);
         setError(null);
       })
-      .catch((e) =>
-        setError(e instanceof Error ? e.message : "Couldn't load that."),
-      )
+      .catch((e) => setError(e instanceof Error ? e.message : "Couldn't load that."))
       .finally(() => setLoading(false));
   }, [days]);
 
@@ -186,13 +202,7 @@ export function EmailActivityPane() {
   }, [load]);
 
   if (selectedId) {
-    return (
-      <CampaignDetailView
-        key={selectedId}
-        campaignId={selectedId}
-        onBack={() => setSelectedId(null)}
-      />
-    );
+    return <CampaignDetailView key={selectedId} campaignId={selectedId} onBack={() => setSelectedId(null)} />;
   }
 
   const funnel: FunnelStep[] = overview
@@ -208,140 +218,64 @@ export function EmailActivityPane() {
     <>
       {error && <p className="admin-hold mb-3 text-sm">{error}</p>}
 
-      <div className="admin-cats" role="group" aria-label="Date range">
-        {DAY_RANGES.map((r) => (
-          <button
-            key={r.key}
-            type="button"
-            className={days === r.key ? "is-on" : undefined}
-            onClick={() => setDays(r.key)}
-          >
-            {r.label}
-          </button>
-        ))}
+      <div className="mk-panehead">
+        <ScrollRow className="od-seg no-scrollbar">
+          {DAY_RANGES.map((r) => (
+            <button key={r.key} type="button" className={days === r.key ? "is-on" : undefined} onClick={() => setDays(r.key)}>
+              {r.label}
+            </button>
+          ))}
+        </ScrollRow>
       </div>
 
       {loading ? (
         <AdminLoading />
       ) : !overview || overview.campaigns === 0 ? (
-        <p className="admin-empty">No campaigns sent in this window yet.</p>
+        <p className="od-empty">No campaigns sent in this window yet.</p>
       ) : (
         <>
-          <section
-            className="admin-board admin-board-stats"
-            aria-label="Email activity overview"
-          >
-            <article className="admin-card">
-              <h2>Sent</h2>
-              <p className="admin-stat">{overview.sent}</p>
-              <p>
-                {overview.campaigns} campaign
-                {overview.campaigns === 1 ? "" : "s"}
-              </p>
-            </article>
-            <article className="admin-card">
-              <h2>Delivered</h2>
-              <p className="admin-stat">{overview.delivered}</p>
-              <p>{pct(overview.delivery_rate)} of sent</p>
-            </article>
-            <article className="admin-card">
-              <h2>Opened</h2>
-              <p className="admin-stat">{overview.opened}</p>
-              <p>{pct(overview.open_rate)} of delivered</p>
-            </article>
-            <article className="admin-card">
-              <h2>Clicked</h2>
-              <p className="admin-stat">{overview.clicked}</p>
-              <p>{pct(overview.click_rate)} of delivered</p>
-            </article>
-            <article
-              className={overview.bounced > 0 ? "admin-card is-wait" : "admin-card"}
-            >
-              <h2>Bounced</h2>
-              <p className="admin-stat">{overview.bounced}</p>
-              <p>{pct(overview.bounce_rate)} of sent</p>
-            </article>
-            <article
-              className={
-                overview.complained > 0 ? "admin-card is-wait" : "admin-card"
-              }
-            >
-              <h2>Complained</h2>
-              <p className="admin-stat">{overview.complained}</p>
-              <p>Marked as spam</p>
-            </article>
+          <section className="mk-funnel-card" aria-label="Email activity overview">
+            <header>
+              <div>
+                <h2>How your emails did</h2>
+                <p>
+                  Last {overview.days} days · {overview.campaigns} campaign{overview.campaigns === 1 ? "" : "s"}
+                </p>
+              </div>
+              <Health bounced={overview.bounced} complained={overview.complained} bounceRate={overview.bounce_rate} />
+            </header>
+            <Funnel steps={funnel} />
           </section>
 
-          <div className="admin-chart-card">
-            <p className="admin-kicker">The funnel</p>
-            <ResponsiveContainer width="100%" height={200}>
-              <BarChart
-                data={funnel}
-                layout="vertical"
-                margin={{ top: 4, right: 36, bottom: 4, left: 4 }}
-              >
-                <XAxis type="number" hide />
-                <YAxis
-                  type="category"
-                  dataKey="step"
-                  tick={{ fill: CHART_MUTED, fontSize: 12 }}
-                  tickLine={false}
-                  axisLine={false}
-                  width={80}
-                />
-                <Tooltip
-                  contentStyle={TOOLTIP_STYLE}
-                  cursor={{ fill: "rgba(229,226,225,0.04)" }}
-                />
-                <Bar
-                  dataKey="count"
-                  radius={[0, 4, 4, 0]}
-                  maxBarSize={22}
-                  label={{ position: "right", fill: CHART_INK, fontSize: 12 }}
-                >
-                  {funnel.map((_, i) => (
-                    <Cell key={i} fill={GOLD_ORDINAL[i] ?? GOLD_ORDINAL.at(-1)} />
-                  ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-
-          <div className="admin-data-panel">
-            <table className="admin-sheet">
+          <div className="od-table-wrap mk-activity">
+            <table className="od-table">
               <thead>
                 <tr>
                   <th>Campaign</th>
-                  <th>Audience</th>
-                  <th>Sent</th>
-                  <th>Delivered</th>
-                  <th>Opened</th>
-                  <th>Clicked</th>
-                  <th>Bounced</th>
+                  <th className="od-hide-sm">Audience</th>
+                  <th className="od-right">Sent</th>
+                  <th className="od-right od-hide-sm">Delivered</th>
+                  <th className="od-right">Opened</th>
+                  <th className="od-right">Clicked</th>
+                  <th className="od-right od-hide-sm">Bounced</th>
                 </tr>
               </thead>
               <tbody>
                 {campaigns.map((c) => (
-                  <tr
-                    key={c.campaign_id}
-                    onClick={() => setSelectedId(c.campaign_id)}
-                    style={{ cursor: "pointer" }}
-                  >
+                  <tr key={c.campaign_id} className="od-row" onClick={() => setSelectedId(c.campaign_id)}>
                     <td>
-                      <span className="admin-name">{c.subject || c.name}</span>
-                      <br />
-                      <span className="admin-muted text-xs">
-                        {fmtDate(c.sent_at)}
-                      </span>
+                      <span className="od-name">{c.subject || c.name}</span>
+                      <span className="od-by">{fmtDate(c.sent_at)}</span>
                     </td>
-                    <td className="admin-muted">{c.audience}</td>
-                    <td>{c.sent}</td>
-                    <RateCell count={c.delivered} rate={c.delivery_rate} of="sent" />
-                    <RateCell count={c.opened} rate={c.open_rate} of="delivered" />
-                    <RateCell count={c.clicked} rate={c.click_rate} of="delivered" />
-                    <td className={c.bounced > 0 ? "admin-hold" : "admin-muted"}>
-                      {c.bounced}
+                    <td className="od-muted od-hide-sm">{c.audience}</td>
+                    <td className="od-total">{c.sent.toLocaleString("en-GB")}</td>
+                    <td className="od-rate od-hide-sm">
+                      {c.delivered.toLocaleString("en-GB")}
+                      <small>{pct(c.delivery_rate)}</small>
                     </td>
+                    <Rate count={c.opened} rate={c.open_rate} />
+                    <Rate count={c.clicked} rate={c.click_rate} />
+                    <td className={`od-rate od-hide-sm${c.bounced > 0 ? " is-warn" : ""}`}>{c.bounced}</td>
                   </tr>
                 ))}
               </tbody>
@@ -353,13 +287,7 @@ export function EmailActivityPane() {
   );
 }
 
-function CampaignDetailView({
-  campaignId,
-  onBack,
-}: {
-  campaignId: string;
-  onBack: () => void;
-}) {
+function CampaignDetailView({ campaignId, onBack }: { campaignId: string; onBack: () => void }) {
   const [detail, setDetail] = useState<CampaignDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -380,9 +308,7 @@ function CampaignDetailView({
         setDetail(d);
         setError(null);
       })
-      .catch((e) =>
-        setError(e instanceof Error ? e.message : "Couldn't load that campaign."),
-      )
+      .catch((e) => setError(e instanceof Error ? e.message : "Couldn't load that campaign."))
       .finally(() => setLoading(false));
   }, [campaignId]);
 
@@ -409,12 +335,8 @@ function CampaignDetailView({
 
   return (
     <>
-      <button
-        type="button"
-        className="admin-edit mb-3 inline-flex items-center gap-1"
-        onClick={onBack}
-      >
-        <ChevronLeft size={14} />
+      <button type="button" className="mk-back" onClick={onBack}>
+        <ChevronLeft size={15} />
         Back to email activity
       </button>
 
@@ -422,150 +344,77 @@ function CampaignDetailView({
 
       {detail && (
         <>
-          <h2 className="font-display text-xl text-[var(--ivory)]">
-            {detail.subject || detail.name}
-          </h2>
-          <p className="admin-dek">
-            {fmtDate(detail.sent_at)} · {detail.audience} ·{" "}
-            <span className={detail.status === "sent" ? "admin-status is-ok" : "admin-status"}>
-              {detail.status}
-            </span>
-          </p>
+          <header className="mk-detail-head">
+            <h2>{detail.subject || detail.name}</h2>
+            <p>
+              {fmtDate(detail.sent_at)} · {detail.audience}
+              <span className="mk-badge" data-status={detail.status}>
+                {detail.status}
+              </span>
+            </p>
+          </header>
 
-          <section
-            className="admin-board admin-board-stats"
-            aria-label="Campaign summary"
-          >
-            <article className="admin-card">
-              <h2>Sent</h2>
-              <p className="admin-stat">{detail.sent}</p>
-              <p>{detail.failed} failed</p>
-            </article>
-            <article className="admin-card">
-              <h2>Delivered</h2>
-              <p className="admin-stat">{detail.delivered}</p>
-              <p>{pct(detail.delivery_rate)} of sent</p>
-            </article>
-            <article className="admin-card">
-              <h2>Opened</h2>
-              <p className="admin-stat">{detail.opened}</p>
-              <p>{detail.total_opens} total opens</p>
-            </article>
-            <article className="admin-card">
-              <h2>Clicked</h2>
-              <p className="admin-stat">{detail.clicked}</p>
-              <p>{detail.total_clicks} total clicks</p>
-            </article>
+          <section className="mk-funnel-card" aria-label="Campaign summary">
+            <header>
+              <div>
+                <h2>The funnel</h2>
+                <p>
+                  {detail.total_opens.toLocaleString("en-GB")} total opens · {detail.total_clicks.toLocaleString("en-GB")} total clicks
+                  {detail.failed > 0 && ` · ${detail.failed} failed to send`}
+                </p>
+              </div>
+              <Health bounced={detail.bounced} complained={detail.complained} bounceRate={detail.bounce_rate} />
+            </header>
+            <Funnel steps={detail.funnel} />
           </section>
 
-          <div className="admin-chart-card">
-            <p className="admin-kicker">The funnel</p>
-            <ResponsiveContainer width="100%" height={200}>
-              <BarChart
-                data={detail.funnel}
-                layout="vertical"
-                margin={{ top: 4, right: 36, bottom: 4, left: 4 }}
-              >
-                <XAxis type="number" hide />
-                <YAxis
-                  type="category"
-                  dataKey="step"
-                  tick={{ fill: CHART_MUTED, fontSize: 12 }}
-                  tickLine={false}
-                  axisLine={false}
-                  width={80}
-                />
-                <Tooltip
-                  contentStyle={TOOLTIP_STYLE}
-                  cursor={{ fill: "rgba(229,226,225,0.04)" }}
-                />
-                <Bar
-                  dataKey="count"
-                  radius={[0, 4, 4, 0]}
-                  maxBarSize={22}
-                  label={{ position: "right", fill: CHART_INK, fontSize: 12 }}
-                >
-                  {detail.funnel.map((_, i) => (
-                    <Cell key={i} fill={GOLD_ORDINAL[i] ?? GOLD_ORDINAL.at(-1)} />
-                  ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-
           {detail.timeline.length > 0 && (
-            <div className="admin-chart-card">
-              <p className="admin-kicker">Opens &amp; clicks over time</p>
-              <div className="admin-chart-legend" aria-hidden="true">
-                <span>
-                  <i style={{ background: SERIES_OPENS }} />
-                  Opens
-                </span>
-                <span>
-                  <i style={{ background: SERIES_CLICKS }} />
-                  Clicks
-                </span>
-              </div>
+            <div className="mk-chart">
+              <header>
+                <h2>Opens &amp; clicks over time</h2>
+                <div className="admin-chart-legend" aria-hidden="true">
+                  <span>
+                    <i style={{ background: SERIES_OPENS }} />
+                    Opens
+                  </span>
+                  <span>
+                    <i style={{ background: SERIES_CLICKS }} />
+                    Clicks
+                  </span>
+                </div>
+              </header>
               <ResponsiveContainer width="100%" height={220}>
                 <LineChart
                   data={detail.timeline.map((t) => ({ ...t, label: fmtDay(t.day) }))}
-                  margin={{ top: 4, right: 12, bottom: 0, left: -16 }}
+                  margin={{ top: 6, right: 12, bottom: 0, left: -16 }}
                 >
-                  <CartesianGrid
-                    strokeDasharray="0"
-                    stroke={CHART_GRID}
-                    vertical={false}
-                  />
-                  <XAxis
-                    dataKey="label"
-                    tick={{ fill: CHART_MUTED, fontSize: 11 }}
-                    tickLine={false}
-                    axisLine={false}
-                  />
-                  <YAxis
-                    tick={{ fill: CHART_MUTED, fontSize: 11 }}
-                    tickLine={false}
-                    axisLine={false}
-                    allowDecimals={false}
-                  />
+                  <CartesianGrid strokeDasharray="0" stroke={CHART_GRID} vertical={false} />
+                  <XAxis dataKey="label" tick={{ fill: CHART_MUTED, fontSize: 11 }} tickLine={false} axisLine={false} />
+                  <YAxis tick={{ fill: CHART_MUTED, fontSize: 11 }} tickLine={false} axisLine={false} allowDecimals={false} />
                   <Tooltip contentStyle={TOOLTIP_STYLE} />
-                  <Line
-                    type="monotone"
-                    dataKey="opens"
-                    name="Opens"
-                    stroke={SERIES_OPENS}
-                    strokeWidth={2}
-                    dot={{ r: 3, fill: SERIES_OPENS, strokeWidth: 0 }}
-                  />
-                  <Line
-                    type="monotone"
-                    dataKey="clicks"
-                    name="Clicks"
-                    stroke={SERIES_CLICKS}
-                    strokeWidth={2}
-                    dot={{ r: 3, fill: SERIES_CLICKS, strokeWidth: 0 }}
-                  />
+                  <Line type="monotone" dataKey="opens" name="Opens" stroke={SERIES_OPENS} strokeWidth={2.5} dot={{ r: 3, fill: SERIES_OPENS, strokeWidth: 0 }} />
+                  <Line type="monotone" dataKey="clicks" name="Clicks" stroke={SERIES_CLICKS} strokeWidth={2.5} dot={{ r: 3, fill: SERIES_CLICKS, strokeWidth: 0 }} />
                 </LineChart>
               </ResponsiveContainer>
             </div>
           )}
 
           {detail.top_links.length > 0 && (
-            <div className="admin-data-panel mb-4">
-              <table className="admin-sheet">
+            <div className="od-table-wrap mb-4">
+              <table className="od-table">
                 <thead>
                   <tr>
-                    <th>Link</th>
-                    <th>Clicks</th>
-                    <th>People</th>
+                    <th>Most clicked links</th>
+                    <th className="od-right">Clicks</th>
+                    <th className="od-right">People</th>
                   </tr>
                 </thead>
                 <tbody>
                   {detail.top_links.map((l) => (
                     <tr key={l.link}>
                       <td className="break-all">{l.link}</td>
-                      <td>{l.clicks}</td>
-                      <td>{l.people}</td>
+                      <td className="od-total">{l.clicks}</td>
+                      <td className="od-total">{l.people}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -573,46 +422,48 @@ function CampaignDetailView({
             </div>
           )}
 
-          <div className="admin-cats" role="group" aria-label="Filter recipients">
-            {RECIPIENT_FILTERS.map((f) => (
-              <button
-                key={f.key}
-                type="button"
-                className={recipientStatus === f.key ? "is-on" : undefined}
-                onClick={() => {
-                  setRecipientStatus(f.key);
-                  setRecipientPage(1);
-                }}
-              >
-                {f.label}
-              </button>
-            ))}
-          </div>
+          <section className="od-toolbar" aria-label="Recipients">
+            <input
+              className="mk-search"
+              value={recipientSearch}
+              onChange={(e) => {
+                setRecipientSearch(e.target.value);
+                setRecipientPage(1);
+              }}
+              placeholder="Search recipients by email"
+              aria-label="Search recipients by email"
+            />
+            <ScrollRow className="od-seg no-scrollbar">
+              {RECIPIENT_FILTERS.map((f) => (
+                <button
+                  key={f.key}
+                  type="button"
+                  className={recipientStatus === f.key ? "is-on" : undefined}
+                  onClick={() => {
+                    setRecipientStatus(f.key);
+                    setRecipientPage(1);
+                  }}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </ScrollRow>
+          </section>
 
-          <input
-            value={recipientSearch}
-            onChange={(e) => {
-              setRecipientSearch(e.target.value);
-              setRecipientPage(1);
-            }}
-            placeholder="Search by email"
-            className="mb-3 max-w-xs"
-          />
-
-          <div className="admin-data-panel">
-            <table className="admin-sheet">
+          <div className="od-table-wrap">
+            <table className="od-table">
               <thead>
                 <tr>
                   <th>Email</th>
                   <th>Status</th>
-                  <th>Opened</th>
-                  <th>Clicked</th>
+                  <th className="od-hide-sm">Opened</th>
+                  <th className="od-hide-sm">Clicked</th>
                 </tr>
               </thead>
               <tbody>
                 {recipients.length === 0 ? (
                   <tr>
-                    <td colSpan={4} className="admin-muted">
+                    <td colSpan={4} className="od-muted">
                       No recipients match that filter.
                     </td>
                   </tr>
@@ -620,17 +471,13 @@ function CampaignDetailView({
                   recipients.map((r) => (
                     <tr key={r.email}>
                       <td>{r.email}</td>
-                      <td className="admin-muted">{r.status}</td>
-                      <td className="admin-muted">
-                        {r.first_opened_at
-                          ? `${fmtDate(r.first_opened_at)} (${r.open_count}×)`
-                          : "—"}
+                      <td>
+                        <span className="od-pill" data-status={r.status === "clicked" || r.status === "opened" ? "ready" : r.status === "bounced" || r.status === "failed" ? "cancelled" : "pending"}>
+                          {r.status}
+                        </span>
                       </td>
-                      <td className="admin-muted">
-                        {r.first_clicked_at
-                          ? `${fmtDate(r.first_clicked_at)} (${r.click_count}×)`
-                          : "—"}
-                      </td>
+                      <td className="od-muted od-hide-sm">{r.first_opened_at ? `${fmtDate(r.first_opened_at)} (${r.open_count}×)` : "—"}</td>
+                      <td className="od-muted od-hide-sm">{r.first_clicked_at ? `${fmtDate(r.first_clicked_at)} (${r.click_count}×)` : "—"}</td>
                     </tr>
                   ))
                 )}
@@ -639,18 +486,12 @@ function CampaignDetailView({
           </div>
 
           {recipientsTotal > RECIPIENT_PAGE_SIZE && (
-            <div className="admin-row-acts mt-2">
-              <button
-                type="button"
-                className="admin-edit"
-                disabled={recipientPage <= 1}
-                onClick={() => setRecipientPage((p) => p - 1)}
-              >
+            <div className="mk-pager">
+              <button type="button" className="admin-edit" disabled={recipientPage <= 1} onClick={() => setRecipientPage((p) => p - 1)}>
                 Previous
               </button>
-              <span className="admin-muted text-xs">
-                Page {recipientPage} of{" "}
-                {Math.ceil(recipientsTotal / RECIPIENT_PAGE_SIZE)}
+              <span>
+                Page {recipientPage} of {Math.ceil(recipientsTotal / RECIPIENT_PAGE_SIZE)}
               </span>
               <button
                 type="button"

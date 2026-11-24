@@ -60,8 +60,8 @@ export function EventList({
   const text = "text-[var(--ivory)]";
   const muted = "text-[var(--ivory-dim)]";
   const subtle = "text-[var(--ivory-dim)]";
-  const primary = "bg-[var(--gold)] text-[#0e0e0e] hover:bg-[#ead7a2]";
-  const liveBadge = "bg-[var(--gold)] text-[#0e0e0e]";
+  const primary = "bg-[var(--gold)] text-[var(--on-gold,#0e0e0e)] hover:bg-[#ead7a2]";
+  const liveBadge = "bg-[var(--gold)] text-[var(--on-gold,#0e0e0e)]";
   const upcomingBadge = "border border-[var(--gold-line)] text-[var(--gold)]";
   const pastBadge = "border border-[var(--gold-line)] text-[var(--ivory-dim)]";
 
@@ -112,7 +112,7 @@ export function EventList({
               className="h-24 w-24 shrink-0 rounded-lg object-cover sm:h-28 sm:w-40"
             />
           ) : (
-            <div className="flex h-24 w-24 shrink-0 items-center justify-center rounded-lg bg-white/5 sm:h-28 sm:w-40">
+            <div className="flex h-24 w-24 shrink-0 items-center justify-center rounded-lg bg-[rgba(var(--tint-rgb,255,255,255),0.05)] sm:h-28 sm:w-40">
               <CalendarDays size={22} strokeWidth={1} className={muted} />
             </div>
           )}
@@ -165,7 +165,7 @@ export function EventList({
                   setFormOpen(true);
                 }}
                 className={`flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs ${muted} ${
-                  "hover:bg-white/5"
+                  "hover:bg-[rgba(var(--tint-rgb,255,255,255),0.05)]"
                 }`}
               >
                 <Pencil size={14} />
@@ -175,7 +175,7 @@ export function EventList({
               <button
                 onClick={() => togglePublished(event)}
                 className={`flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs ${muted} ${
-                  "hover:bg-white/5"
+                  "hover:bg-[rgba(var(--tint-rgb,255,255,255),0.05)]"
                 }`}
               >
                 {event.is_published ? <EyeOff size={14} /> : <Eye size={14} />}
@@ -188,7 +188,7 @@ export function EventList({
                   target="_blank"
                   rel="noreferrer"
                   className={`flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs ${muted} ${
-                    "hover:bg-white/5"
+                    "hover:bg-[rgba(var(--tint-rgb,255,255,255),0.05)]"
                   }`}
                 >
                   <ExternalLink size={14} />

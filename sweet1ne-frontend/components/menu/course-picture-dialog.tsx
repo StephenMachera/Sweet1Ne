@@ -4,6 +4,7 @@ import { useState } from "react";
 import { apiFetch } from "@/lib/api";
 import { useMediaLibrary, mediaThumb } from "@/lib/use-media-library";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { lightLook, useAdminTheme } from "@/lib/admin-theme";
 import type { MainCategory } from "./menu-browser";
 
 const MEDIA_PAGE_SIZE = 9;
@@ -12,9 +13,7 @@ const MEDIA_PAGE_SIZE = 9;
 // only cascade under that class, so literal values stand in here, same
 // fix as every other admin dialog.
 const DARK_DIALOG =
-  "border border-[rgba(201,162,74,0.42)] bg-[#0c0c0c] text-[#e5e2e1] sm:max-w-lg max-h-[90vh] overflow-y-auto";
-const DIALOG_GHOST_BTN =
-  "px-[1.15rem] py-[0.6rem] text-[0.75rem] uppercase tracking-[0.1em] text-[rgba(229,226,225,0.68)] hover:text-[#e5e2e1]";
+  "admin-shell max-w-[calc(100%-2rem)] rounded-2xl border border-[var(--gold-line)] bg-[var(--panel)] text-[var(--ivory)] sm:max-w-lg max-h-[90vh] overflow-y-auto";
 
 /** One course's picture — decorative chrome on its filter pill and chapter
  *  header (menu board), and on its row in the Main categories list, picked
@@ -30,6 +29,7 @@ export function CoursePictureDialog({
   onSaved: (updated: MainCategory) => void;
 }) {
   const { media } = useMediaLibrary();
+  const { theme } = useAdminTheme();
   const [visibleMedia, setVisibleMedia] = useState(MEDIA_PAGE_SIZE);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -55,13 +55,13 @@ export function CoursePictureDialog({
 
   return (
     <Dialog open={category !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className={DARK_DIALOG}>
+      <DialogContent data-theme={theme} data-light={lightLook(theme)} className={DARK_DIALOG}>
         <DialogHeader>
-          <DialogTitle className="font-display text-xl text-[#e5e2e1]">
+          <DialogTitle className="font-display text-xl text-[var(--ivory,#e5e2e1)]">
             {category?.name} — course picture
           </DialogTitle>
         </DialogHeader>
-        <p className="text-sm text-[rgba(229,226,225,0.68)]">
+        <p className="text-sm text-[var(--ivory-dim,rgba(229,226,225,0.68))]">
           This medal sits on the website. The table phone uses the dish pictures.
         </p>
         {error && <p className="admin-hold text-xs">{error}</p>}
@@ -94,7 +94,7 @@ export function CoursePictureDialog({
           </button>
         )}
         <div className="flex justify-end pt-2">
-          <button type="button" className={DIALOG_GHOST_BTN} onClick={onClose}>
+          <button type="button" className="admin-edit" onClick={onClose}>
             Close
           </button>
         </div>

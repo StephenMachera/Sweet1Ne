@@ -12,7 +12,7 @@ export function NewsletterForm({
   qrToken,
   onSubscribed,
 }: {
-  variant?: "default" | "order" | "guest";
+  variant?: "default" | "order" | "guest" | "gate";
   // Which real form this came from — the table sign-in step passes "qr" so
   // Leads can tell it apart from the site footer's own form.
   source?: string;
@@ -33,7 +33,7 @@ export function NewsletterForm({
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
-    if (variant === "guest" && qrToken) {
+    if ((variant === "guest" || variant === "gate") && qrToken) {
       await handleScan();
       return;
     }
@@ -96,10 +96,18 @@ export function NewsletterForm({
     }
   }
 
+  const gateVariant = variant === "gate";
   const guestVariant = variant === "guest";
   const orderVariant = variant === "order";
 
   if (status === "done") {
+    if (gateVariant) {
+      return (
+        <p className="hint" role="status">
+          {consent ? "Congratulations, you're on the list. Check your inbox." : "Thank you — enjoy the menu."}
+        </p>
+      );
+    }
     if (guestVariant) {
       return (
         <div className="flex items-center gap-3 rounded-xl border border-guest-border bg-guest-card px-5 py-4">
@@ -118,6 +126,32 @@ export function NewsletterForm({
           telling you.
         </p>
       </div>
+    );
+  }
+
+  if (gateVariant) {
+    return (
+      <form onSubmit={handleSubmit}>
+        <label>
+          Email
+          <input
+            type="email"
+            required
+            autoComplete="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="your@email.com"
+          />
+        </label>
+        <label className="consent">
+          <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
+          <span>Yes, email me about offers and news. Unsubscribe any time.</span>
+        </label>
+        {error && <p className="error" role="alert">{error}</p>}
+        <button type="submit" className="book" disabled={status === "sending"}>
+          {status === "sending" ? "Joining…" : "Continue"}
+        </button>
+      </form>
     );
   }
 

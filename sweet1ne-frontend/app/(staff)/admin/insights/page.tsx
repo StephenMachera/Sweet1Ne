@@ -30,29 +30,5 @@ export default function AdminInsightsPage() {
     return <AdminLoading />;
   }
 
-  return (
-    <>
-      <h1>Insights</h1>
-
-      <div className="admin-places" role="group" aria-label="Branch">
-        <button type="button" className={branchFilter === "" ? "is-on" : undefined} onClick={() => setBranchFilter("")}>
-          All
-        </button>
-        {branches.map((b) => (
-          <button
-            key={b.id}
-            type="button"
-            className={branchFilter === b.id ? "is-on" : undefined}
-            onClick={() => setBranchFilter(b.id)}
-          >
-            {b.name}
-          </button>
-        ))}
-      </div>
-
-      <div style={{ marginTop: "1.25rem" }}>
-        <InsightsView branchId={branchFilter} central />
-      </div>
-    </>
-  );
+  return <InsightsView branchId={branchFilter} onBranch={setBranchFilter} branches={branches} central />;
 }

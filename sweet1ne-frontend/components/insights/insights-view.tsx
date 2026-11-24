@@ -1,8 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import { BellRing, Check, Lightbulb, RefreshCw, Sparkles, ThumbsDown } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { Body, Empty, Table, useJson } from "@/components/reports/report-kit";
+import { ScrollRow } from "@/components/ui/scroll-row";
 import { InsightsSettings } from "@/components/insights/insights-settings";
 
 type Card = {
@@ -104,10 +106,14 @@ function ageOf(days: number): string {
 export function InsightsView({
   branchId = "",
   central,
+  branches = [],
+  onBranch,
 }: {
   /** Central staff can narrow to one branch; branch staff are scoped server-side. */
   branchId?: string;
   central: boolean;
+  branches?: { id: string; name: string }[];
+  onBranch?: (id: string) => void;
 }) {
   const [tab, setTab] = useState<"insights" | "settings">("insights");
   const [tick, setTick] = useState(0);
@@ -147,35 +153,46 @@ export function InsightsView({
 
   return (
     <>
-      <div className="in-head">
-        <p className="admin-dek">
-          {tab === "insights"
-            ? "What the system noticed in your own numbers, and what to do about it."
-            : "The numbers each insight uses to decide whether something is worth telling you about."}
-        </p>
+      <header className="od-head">
+        <div>
+          <h1>Insights</h1>
+          <p className="od-sub">
+            {tab === "insights"
+              ? "What the system noticed in your own numbers, and what to do about it."
+              : "The numbers each insight uses to decide whether something is worth telling you about."}
+          </p>
+        </div>
         {central && tab === "insights" && (
-          <button type="button" className="in-btn is-primary" onClick={workOutNow} disabled={busy === "refresh"}>
+          <button type="button" className="admin-book ix-work" onClick={workOutNow} disabled={busy === "refresh"}>
+            <RefreshCw size={15} className={busy === "refresh" ? "animate-spin" : ""} />
             {busy === "refresh" ? "Working…" : "Work them out now"}
           </button>
         )}
-      </div>
+      </header>
 
-      {central && (
-        <div className="in-tabs" role="tablist" aria-label="Insights tabs">
-          {(["insights", "settings"] as const).map((t) => (
-            <button
-              key={t}
-              type="button"
-              role="tab"
-              aria-selected={tab === t}
-              className={tab === t ? "is-on" : undefined}
-              onClick={() => setTab(t)}
-            >
-              {t === "insights" ? "Insights" : "Settings"}
+      <div className="ix-bar">
+        {central && (
+          <ScrollRow className="od-seg no-scrollbar">
+            {(["insights", "settings"] as const).map((t) => (
+              <button key={t} type="button" role="tab" aria-selected={tab === t} className={tab === t ? "is-on" : undefined} onClick={() => setTab(t)}>
+                {t === "insights" ? "Insights" : "Settings"}
+              </button>
+            ))}
+          </ScrollRow>
+        )}
+        {central && tab === "insights" && branches.length > 0 && onBranch && (
+          <ScrollRow className="od-seg no-scrollbar">
+            <button type="button" className={branchId === "" ? "is-on" : undefined} onClick={() => onBranch("")}>
+              All
             </button>
-          ))}
-        </div>
-      )}
+            {branches.map((b) => (
+              <button key={b.id} type="button" className={branchId === b.id ? "is-on" : undefined} onClick={() => onBranch(b.id)}>
+                {b.name}
+              </button>
+            ))}
+          </ScrollRow>
+        )}
+      </div>
 
       {problem && <p className="in-error" role="alert">{problem}</p>}
 
@@ -185,63 +202,88 @@ export function InsightsView({
         <Body res={page}>
           {(p) => {
             const visibleCards = showMore ? [...p.cards, ...p.more] : p.cards;
+            const mix = { solid: 0, fair: 0, early: 0 };
+            for (const c of [...p.cards, ...p.more]) mix[c.confidence] += 1;
             return (
               <>
-                {p.run && (
-                  <p className="in-meta">
-                    {p.run.message} Over the last {p.window_days} days.
-                    {p.counts.visible > 0 && (
-                      <>
-                        {" "}
-                        <span aria-hidden>·</span> Showing {Math.min(visibleCards.length, p.counts.visible)} of{" "}
-                        {p.counts.visible}.
-                      </>
+                <section className="ix-brief" aria-label="Summary">
+                  <div className="ix-brief-main">
+                    <span className="rp-eyebrow">
+                      <Sparkles size={13} /> This week&apos;s briefing
+                    </span>
+                    <strong>
+                      {p.counts.visible} {p.counts.visible === 1 ? "thing" : "things"} worth a look
+                    </strong>
+                    {p.run && (
+                      <p>
+                        {p.run.message} Over the last {p.window_days} days.
+                        {p.run.refresh_started && " Fresh ones are being worked out now: reload in a moment."}
+                      </p>
                     )}
-                    {p.run.refresh_started && " Fresh ones are being worked out now: reload in a moment."}
-                  </p>
-                )}
+                  </div>
+                  <dl className="ix-brief-stats">
+                    <div>
+                      <dt>Orders looked at</dt>
+                      <dd>{p.orders_in_window != null ? p.orders_in_window.toLocaleString("en-GB") : "—"}</dd>
+                    </div>
+                    <div>
+                      <dt>Solid</dt>
+                      <dd className="is-solid">{mix.solid}</dd>
+                    </div>
+                    <div>
+                      <dt>Fair</dt>
+                      <dd className="is-fair">{mix.fair}</dd>
+                    </div>
+                    <div>
+                      <dt>Early</dt>
+                      <dd>{mix.early}</dd>
+                    </div>
+                  </dl>
+                </section>
 
                 {visibleCards.length > 0 && (
-                  <section className="in-cards" aria-label="Insights">
+                  <section className="ix-cards" aria-label="Insights">
                     {visibleCards.map((c) => {
                       const figures = figuresOf(c.evidence);
                       return (
-                        <article key={c.fingerprint} className="in-card">
-                          <div className="in-labels">
-                            <span className="in-rule">{c.rule_title}</span>
+                        <article key={c.fingerprint} className={`ix-card is-${c.confidence}`}>
+                          <div className="ix-labels">
+                            <span className="ix-rule">{c.rule_title}</span>
                             <span className={`in-pill is-${c.confidence}`}>{CONFIDENCE[c.confidence] ?? c.confidence}</span>
                             <span className="in-pill">{c.scope === "branch" ? c.branch ?? "One branch" : "Company-wide"}</span>
-                            <span className="in-age">{ageOf(c.days_old)}</span>
                           </div>
                           <h2>{c.headline}</h2>
-                          <p className="in-detail">{c.detail}</p>
+                          <p className="ix-detail">{c.detail}</p>
                           {figures.length > 0 && (
-                            <div className="in-figures">
+                            <dl className="ix-figures">
                               {figures.map((f) => (
                                 <div key={f.label}>
-                                  <div className="in-fl">{f.label}</div>
-                                  <div className="in-fv">{f.value}</div>
+                                  <dt>{f.label}</dt>
+                                  <dd>{f.value}</dd>
                                 </div>
                               ))}
-                            </div>
+                            </dl>
                           )}
-                          <div className="in-try">
-                            <div className="in-try-l">Worth trying</div>
-                            <p>{c.suggestion}</p>
-                          </div>
-                          <div className="in-actions">
+                          <div className="ix-try">
+                            <i><Lightbulb size={16} /></i>
                             <div>
-                              <button type="button" className="in-btn is-primary" disabled={busy !== null} onClick={() => act(c.fingerprint, "done")}>
-                                Done
-                              </button>
-                              <button type="button" className="in-btn" disabled={busy !== null} onClick={() => act(c.fingerprint, "not_useful")}>
-                                Not useful
-                              </button>
-                              <button type="button" className="in-btn" disabled={busy !== null} onClick={() => act(c.fingerprint, "snoozed")}>
-                                Remind me later
-                              </button>
+                              <b>Worth trying</b>
+                              <p>{c.suggestion}</p>
                             </div>
-                            <span className="in-age">over the last {c.window_days} days</span>
+                          </div>
+                          <div className="ix-actions">
+                            <button type="button" className="ix-act is-main" disabled={busy !== null} onClick={() => act(c.fingerprint, "done")}>
+                              <Check size={14} /> Done
+                            </button>
+                            <button type="button" className="ix-act" disabled={busy !== null} onClick={() => act(c.fingerprint, "snoozed")}>
+                              <BellRing size={14} /> Later
+                            </button>
+                            <button type="button" className="ix-act" disabled={busy !== null} onClick={() => act(c.fingerprint, "not_useful")}>
+                              <ThumbsDown size={14} /> Not useful
+                            </button>
+                            <span className="ix-age">
+                              {ageOf(c.days_old)} · last {c.window_days} days
+                            </span>
                           </div>
                         </article>
                       );
@@ -250,20 +292,20 @@ export function InsightsView({
                 )}
 
                 {p.more.length > 0 && (
-                  <button type="button" className="in-btn" onClick={() => setShowMore((m) => !m)}>
+                  <button type="button" className="admin-edit ix-more" onClick={() => setShowMore((m) => !m)}>
                     {showMore ? "Show fewer" : `Show ${p.more.length} more`}
                   </button>
                 )}
 
                 {visibleCards.length === 0 && (
-                  <section className="in-empties">
+                  <section className="ix-empty">
                     {p.reason === "no_audience" ? (
-                      <article className="in-empty">
+                      <>
                         <h3>Nothing for your role yet</h3>
                         <p>Insights are shared by role. Ask an administrator if you should be seeing some.</p>
-                      </article>
+                      </>
                     ) : p.not_enough_data ? (
-                      <article className="in-empty">
+                      <>
                         <h3>Not enough trading yet</h3>
                         <p>
                           There {p.orders_in_window === 1 ? "has been 1 order" : `have been ${p.orders_in_window ?? 0} orders`} in
@@ -271,9 +313,9 @@ export function InsightsView({
                           quiet fortnight is not mistaken for a pattern.
                         </p>
                         {central && <p className="in-sub">You can lower that number in Settings, but the cards get less reliable as you do.</p>}
-                      </article>
+                      </>
                     ) : (
-                      <article className="in-empty">
+                      <>
                         <h3>Nothing stood out</h3>
                         <p>
                           {p.orders_in_window != null ? `${p.orders_in_window.toLocaleString("en-GB")} orders looked at, and nothing` : "Nothing"}{" "}
@@ -285,29 +327,31 @@ export function InsightsView({
                             {p.counts.hidden === 1 ? " it" : " them"} done or asked to be reminded later.
                           </p>
                         )}
-                      </article>
+                      </>
                     )}
                   </section>
                 )}
 
                 {p.waiting_on.length > 0 && (
-                  <section className="in-section" aria-labelledby="in-waiting">
-                    <h2 id="in-waiting" className="rg-h2">Not available yet</h2>
-                    <p className="in-sub">
-                      These insights exist and are switched on. They stay quiet until the data reaches them, and the page says
-                      so rather than showing an empty card.
-                    </p>
-                    <div className="rg-row">
+                  <section className="rp-section" aria-labelledby="in-waiting">
+                    <header>
+                      <h2 id="in-waiting">Not available yet</h2>
+                      <p>
+                        These insights are switched on. They stay quiet until the data reaches them, and the page says so
+                        rather than showing an empty card.
+                      </p>
+                    </header>
+                    <div className="ix-waiting">
                       {p.waiting_on.map((w) => (
-                        <article key={w.source} className="in-card is-dashed">
-                          <div className="in-labels is-between">
+                        <article key={w.source} className="ix-wait">
+                          <div className="ix-labels">
                             <h3>{w.label}</h3>
                             <span className="in-pill">{STATE_LABEL[w.state] ?? w.state}</span>
                           </div>
-                          <p className="in-detail">{w.note}</p>
-                          <div className="in-sub">
+                          <p className="ix-detail">{w.note}</p>
+                          <p className="in-sub">
                             <strong>{w.insights_waiting.length} waiting:</strong> {w.insights_waiting.join(", ")}
-                          </div>
+                          </p>
                         </article>
                       ))}
                     </div>
@@ -320,25 +364,26 @@ export function InsightsView({
       )}
 
       {tab === "insights" && central && (
-        <section className="in-section" aria-labelledby="in-taken">
-          <h2 id="in-taken" className="rg-h2">What the team does with these</h2>
-          <p className="in-sub">
-            Every Done, Not useful and Remind me later is kept, so you can see which kinds of advice get acted on and which
-            keep getting dismissed. A rule nobody ever uses is worth turning off or rewording.
-          </p>
+        <section className="rp-section" aria-labelledby="in-taken">
+          <header>
+            <h2 id="in-taken">What the team does with these</h2>
+            <p>Every Done, Not useful and Later is kept. A rule nobody ever uses is worth turning off or rewording.</p>
+          </header>
           <Body res={taken} isEmpty={(d) => d.items.length === 0} empty="Nobody has acted on an insight yet.">
             {(d) => (
-              <Table
-                head={["Insight", "Done", "Not useful", "Later", "Acted on"]}
-                right={[1, 2, 3, 4]}
-                rows={d.items.map((i) => [
-                  i.rule_title,
-                  i.done,
-                  i.not_useful,
-                  i.snoozed,
-                  i.acted_on_share == null ? "—" : `${Math.round(i.acted_on_share * 100)}%`,
-                ])}
-              />
+              <div className="rg-panel">
+                <Table
+                  head={["Insight", "Done", "Not useful", "Later", "Acted on"]}
+                  right={[1, 2, 3, 4]}
+                  rows={d.items.map((i) => [
+                    i.rule_title,
+                    i.done,
+                    i.not_useful,
+                    i.snoozed,
+                    i.acted_on_share == null ? "—" : `${Math.round(i.acted_on_share * 100)}%`,
+                  ])}
+                />
+              </div>
             )}
           </Body>
         </section>

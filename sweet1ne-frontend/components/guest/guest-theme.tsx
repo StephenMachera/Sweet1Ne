@@ -12,8 +12,14 @@ export function useGuestTheme() {
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
+    // The admin's phone previews open this page with ?theme=light or ?theme=dark
+    // to show both looks side by side. That choice is for that window only —
+    // it is never saved, so it can't change what a real guest's phone remembers.
+    const forced = new URLSearchParams(window.location.search).get("theme");
     const stored = window.localStorage.getItem(THEME_KEY) as GuestTheme | null;
-    if (stored === "light" || stored === "dark") {
+    if (forced === "light" || forced === "dark") {
+      setTheme(forced);
+    } else if (stored === "light" || stored === "dark") {
       setTheme(stored);
     } else {
       // No preference saved — follow the device.
@@ -26,7 +32,9 @@ export function useGuestTheme() {
   function toggle() {
     setTheme((prev) => {
       const next = prev === "light" ? "dark" : "light";
-      window.localStorage.setItem(THEME_KEY, next);
+      if (!new URLSearchParams(window.location.search).get("theme")) {
+        window.localStorage.setItem(THEME_KEY, next);
+      }
       return next;
     });
   }

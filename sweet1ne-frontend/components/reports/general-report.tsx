@@ -1,18 +1,31 @@
 "use client";
 
-import { useState } from "react";
 import Link from "next/link";
+import {
+  CalendarCheck,
+  CalendarDays,
+  Clock,
+  Inbox as InboxIcon,
+  Mail,
+  QrCode,
+  ShoppingBag,
+  Trophy,
+  UserPlus,
+} from "lucide-react";
 import {
   Body,
   BarChart,
   BLUE,
   GOLD,
   HOURS,
+  JumpNav,
+  Kpi,
   NotTracked,
   Panel,
-  RANGES,
+  Section,
   Table,
   WEEKDAYS,
+  deltaOf,
   kpiNote,
   shortDate,
   useJson,
@@ -90,19 +103,9 @@ function friendlyPath(path: string): string {
   return path;
 }
 
-function trend(now: number, before: number): string {
-  if (before === 0) return now > 0 ? "New this period" : "No change";
-  const pct = Math.round(((now - before) / before) * 100);
-  return pct === 0 ? "Level with the last period" : `${pct > 0 ? "Up" : "Down"} ${Math.abs(pct)}% on the last period`;
-}
-
 // ───────────────────────── the tab ─────────────────────────
 
-// ───────────────────────── the tab ─────────────────────────
-
-export function GeneralReport({ branchId = "" }: { branchId?: string }) {
-  const [days, setDays] = useState(30);
-
+export function GeneralReport({ branchId = "", days }: { branchId?: string; days: number }) {
   const q = `days=${days}${branchId ? `&branch_id=${branchId}` : ""}`;
   const summary = useJson<Summary>(`/reports/general/summary?${q}`);
   const sellers = useJson<BestSellers>(`/reports/general/best-sellers?${q}&limit=8`);
@@ -129,54 +132,59 @@ export function GeneralReport({ branchId = "" }: { branchId?: string }) {
 
   return (
     <>
-      <div className="rg-controls" role="group" aria-label="Period">
-        {RANGES.map((r) => (
-          <button
-            key={r.days}
-            type="button"
-            className={days === r.days ? "is-on" : undefined}
-            onClick={() => setDays(r.days)}
-          >
-            Last {r.label}
-          </button>
-        ))}
-      </div>
+      <JumpNav
+        items={[
+          { id: "rg-email", label: "Email" },
+          { id: "rg-sells", label: "What sells" },
+          { id: "rg-web", label: "Website" },
+          { id: "rg-qr", label: "QR menu" },
+          { id: "rg-messages", label: "Bookings & messages" },
+        ]}
+      />
 
-      <section className="rg-kpis" aria-label="Totals">
-        <article className="admin-card">
-          <h2>Total orders</h2>
-          <p className="admin-stat">{num(summary.data?.orders)}</p>
-          <p>{kpiNote(summary, (d) => trend(d.orders, d.previous_orders))}</p>
-        </article>
-        <article className="admin-card">
-          <h2>New leads</h2>
-          <p className="admin-stat">{num(summary.data?.leads)}</p>
-          <p>{kpiNote(summary, (d) => trend(d.leads, d.previous_leads))}</p>
-        </article>
-        <article className="admin-card">
-          <h2>Campaigns sent</h2>
-          <p className="admin-stat">{num(email.data?.campaigns)}</p>
-          <p>{email.failed ? "Central office only" : kpiNote(email, (d) => `${d.sent.toLocaleString("en-GB")} emails sent`)}</p>
-        </article>
-        <article className="admin-card is-wait">
-          <h2>Reservations</h2>
-          <p className="admin-stat admin-hold">—</p>
-          <p>{reservationsConnected ? "Connected" : "Not connected. Handled in SevenRooms."}</p>
-        </article>
-        <article className="admin-card">
-          <h2>Inbox messages</h2>
-          <p className="admin-stat">{num(inbox.data?.total)}</p>
-          <p>{kpiNote(inbox, (d) => `${d.unread} unread`)}</p>
-        </article>
-        <article className="admin-card">
-          <h2>QR menu guests</h2>
-          <p className="admin-stat">{num(qr.data?.people.active)}</p>
-          <p>
-            {kpiNote(qr, (d) => `${d.people.new} new, ${d.people.returning} returning · ${d.visits} visits`)}
-          </p>
-        </article>
+      <section className="rp-kpis" aria-label="Totals">
+        <Kpi
+          label="Total orders"
+          icon={ShoppingBag}
+          value={num(summary.data?.orders)}
+          change={summary.data ? deltaOf(summary.data.orders, summary.data.previous_orders) : undefined}
+          note={kpiNote(summary, () => "on the last period")}
+        />
+        <Kpi
+          label="New leads"
+          icon={UserPlus}
+          value={num(summary.data?.leads)}
+          change={summary.data ? deltaOf(summary.data.leads, summary.data.previous_leads) : undefined}
+          note={kpiNote(summary, () => "on the last period")}
+        />
+        <Kpi
+          label="Campaigns sent"
+          icon={Mail}
+          value={num(email.data?.campaigns)}
+          note={email.failed ? "Central office only" : kpiNote(email, (d) => `${d.sent.toLocaleString("en-GB")} emails sent`)}
+        />
+        <Kpi
+          label="Reservations"
+          icon={CalendarCheck}
+          muted
+          value="—"
+          note={reservationsConnected ? "Connected" : "Not connected. Handled in SevenRooms."}
+        />
+        <Kpi
+          label="Inbox messages"
+          icon={InboxIcon}
+          value={num(inbox.data?.total)}
+          note={kpiNote(inbox, (d) => `${d.unread} unread`)}
+        />
+        <Kpi
+          label="QR menu guests"
+          icon={QrCode}
+          value={num(qr.data?.people.active)}
+          note={kpiNote(qr, (d) => `${d.people.new} new, ${d.people.returning} returning · ${d.visits} visits`)}
+        />
       </section>
 
+      <Section id="rg-email" title="Email" dek="What you sent and what people did with it.">
       <div className="rg-row">
         <Panel title="Email campaigns" dek="When each was sent and how many people it reached.">
           <Body res={campaigns} isEmpty={(d) => d.items.length === 0}>
@@ -210,24 +218,19 @@ export function GeneralReport({ branchId = "" }: { branchId?: string }) {
           </Body>
         </Panel>
       </div>
+      </Section>
 
-      <h2 className="rg-h2">What sells</h2>
-      <section className="rg-kpis" aria-label="Best sellers">
-        <article className="admin-card">
-          <h2>Top seller</h2>
-          <p className="admin-stat rg-stat-text">{topSeller?.name ?? "—"}</p>
-          <p>{kpiNote(sellers, (d) => (d.top_items[0] ? `${d.top_items[0].sold.toLocaleString("en-GB")} sold` : "No data yet"))}</p>
-        </article>
-        <article className="admin-card">
-          <h2>Best day for sales</h2>
-          <p className="admin-stat rg-stat-text">{sellers.data?.best_day ?? "—"}</p>
-          <p>Most items sold</p>
-        </article>
-        <article className="admin-card">
-          <h2>Busiest time</h2>
-          <p className="admin-stat rg-stat-text">{sellers.data?.busiest_time ?? "—"}</p>
-          <p>Peak two hours</p>
-        </article>
+      <Section id="rg-sells" title="What sells" dek="The dishes, days and times that carry the week.">
+      <section className="rp-kpis rp-kpis-3" aria-label="Best sellers">
+        <Kpi
+          small
+          label="Top seller"
+          icon={Trophy}
+          value={topSeller?.name ?? "—"}
+          note={kpiNote(sellers, (d) => (d.top_items[0] ? `${d.top_items[0].sold.toLocaleString("en-GB")} sold` : "No data yet"))}
+        />
+        <Kpi small label="Best day for sales" icon={CalendarDays} value={sellers.data?.best_day ?? "—"} note="Most items sold" />
+        <Kpi small label="Busiest time" icon={Clock} value={sellers.data?.busiest_time ?? "—"} note="Peak two hours" />
       </section>
       <div className="rg-row">
         <Panel title="Items sold" dek="Top items by quantity.">
@@ -256,6 +259,9 @@ export function GeneralReport({ branchId = "" }: { branchId?: string }) {
         </Panel>
       </div>
 
+      </Section>
+
+      <Section id="rg-promos" title="Promotions and events" dek="What is running, and what people looked at.">
       <div className="rg-row">
         <Panel
           title="Promotions"
@@ -293,7 +299,9 @@ export function GeneralReport({ branchId = "" }: { branchId?: string }) {
         </Panel>
       </div>
 
-      <h2 className="rg-h2">Website</h2>
+      </Section>
+
+      <Section id="rg-web" title="Website" dek="Who visits, which pages, and when.">
       <div className="rg-row">
         <Panel
           title="Page visits"
@@ -358,7 +366,9 @@ export function GeneralReport({ branchId = "" }: { branchId?: string }) {
         </Panel>
       </div>
 
-      <h2 className="rg-h2">On the QR menu</h2>
+      </Section>
+
+      <Section id="rg-qr" title="On the QR menu" dek="What guests add, search for and scan.">
       <div className="rg-row rg-row-4">
         <Panel
           title="Most added to the basket"
@@ -409,7 +419,9 @@ export function GeneralReport({ branchId = "" }: { branchId?: string }) {
         </Panel>
       </div>
 
-      <h2 className="rg-h2">Bookings and messages</h2>
+      </Section>
+
+      <Section id="rg-messages" title="Bookings and messages" dek="Reservations, the inbox and takeaway.">
       <div className="rg-row">
         {reservationsConnected ? null : (
           <NotTracked
@@ -453,6 +465,7 @@ export function GeneralReport({ branchId = "" }: { branchId?: string }) {
           />
         )}
       </div>
+      </Section>
     </>
   );
 }

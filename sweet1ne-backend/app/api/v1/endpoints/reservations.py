@@ -224,7 +224,7 @@ def list_reservations(
         statement = statement.where(Reservation.status == status)
 
     if upcoming_only:
-        today_start = datetime.combine(date.today(), time.min, tzinfo=timezone.utc)
+        today_start = datetime.combine(datetime.now(timezone.utc).date(), time.min, tzinfo=timezone.utc)
         # An enquiry has no date at all — "upcoming" doesn't apply to it, so
         # it should never be filtered out by this check. It's stored with
         # requested_at set to its submission time (for sorting), not NULL,

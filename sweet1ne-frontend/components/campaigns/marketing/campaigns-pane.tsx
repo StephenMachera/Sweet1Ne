@@ -1,34 +1,19 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Copy, ImageIcon, Plus, Trash2 } from "lucide-react";
+import { Copy, ImageIcon, Mail, Pencil, Plus, Send, Trash2, Users } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { createClient } from "@/lib/supabase/client";
 import { useMediaLibrary, mediaThumb } from "@/lib/use-media-library";
 import { EmojiField } from "@/components/ui/emoji-field";
 import { BANNER_POSITIONS } from "@/lib/promotion-blocks";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { OrderDialog } from "@/components/orders/order-dialog";
+import { ScrollRow } from "@/components/ui/scroll-row";
 import { AdminLoading } from "@/components/admin/admin-loading";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL!;
 const MEDIA_PAGE_SIZE = 9;
-
-// The delete/test/send dialogs are portaled by @base-ui to document.body,
-// outside .admin-shell — var(--x) tokens don't cascade there, so literal
-// hex/rgba values are used instead (same fix as the other admin dialogs).
-const DARK_DIALOG =
-  "border border-[rgba(201,162,74,0.42)] bg-[#0c0c0c] text-[#e5e2e1] sm:max-w-sm";
-const DIALOG_BOOK_BTN =
-  "inline-flex items-center justify-center rounded-[3px] border border-[rgba(201,162,74,0.9)] bg-transparent px-[1.15rem] py-[0.6rem] text-[0.75rem] font-semibold uppercase tracking-[0.1em] text-[#c9a24a] hover:bg-[#c9a24a] hover:text-[#0e0e0e] disabled:opacity-50";
-const DIALOG_GHOST_BTN =
-  "px-[1.15rem] py-[0.6rem] text-[0.75rem] uppercase tracking-[0.1em] text-[rgba(229,226,225,0.68)] hover:text-[#e5e2e1]";
-const DIALOG_FIELD =
-  "border-[rgba(201,162,74,0.35)] bg-[#050505] text-[#e5e2e1]";
 
 type Channels = { google?: boolean; meta?: boolean; instagram?: boolean };
 
@@ -431,28 +416,18 @@ export function CampaignsPane() {
     <>
       {error && <p className="admin-hold mb-3 text-sm">{error}</p>}
 
-      <div className="admin-cats" role="group" aria-label="Campaigns view">
-        <button
-          type="button"
-          className={subView === "campaigns" ? "is-on" : undefined}
-          onClick={() => setSubView("campaigns")}
-        >
-          Campaigns
-        </button>
-        <button
-          type="button"
-          className={subView === "new" ? "is-on" : undefined}
-          onClick={createDraft}
-          disabled={creating}
-        >
+      <div className="mk-panehead">
+        <ScrollRow className="od-seg no-scrollbar">
+          <button type="button" className={subView === "campaigns" ? "is-on" : undefined} onClick={() => setSubView("campaigns")}>
+            Campaigns
+          </button>
+          <button type="button" className={subView === "templates" ? "is-on" : undefined} onClick={() => setSubView("templates")}>
+            Email templates
+          </button>
+        </ScrollRow>
+        <button type="button" className="admin-book mk-new" onClick={createDraft} disabled={creating}>
+          <Plus size={15} />
           {creating ? "Creating…" : "New campaign"}
-        </button>
-        <button
-          type="button"
-          className={subView === "templates" ? "is-on" : undefined}
-          onClick={() => setSubView("templates")}
-        >
-          Email templates
         </button>
       </div>
 
@@ -461,78 +436,43 @@ export function CampaignsPane() {
           {loading ? (
             <AdminLoading />
           ) : campaigns.length === 0 ? (
-            <p className="admin-empty">
-              No campaigns yet. New campaign uses this look — logo first, then
-              the letter.
-            </p>
+            <div className="od-empty mk-blank">
+              <Mail size={30} />
+              <strong>No campaigns yet</strong>
+              <span>Write your first letter, or start from a ready-made template.</span>
+              <div>
+                <button type="button" className="admin-book" onClick={createDraft} disabled={creating}>
+                  New campaign
+                </button>
+                <button type="button" className="admin-edit" onClick={() => setSubView("templates")}>
+                  Browse templates
+                </button>
+              </div>
+            </div>
           ) : (
-            <div className="admin-data-panel">
-              <table className="admin-sheet">
-                <thead>
-                  <tr>
-                    <th>Subject</th>
-                    <th>ID</th>
-                    <th>Audience</th>
-                    <th>Status</th>
-                    <th></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {campaigns.map((campaign) => (
-                    <CampaignRow
-                      key={campaign.id}
-                      campaign={campaign}
-                      audienceCount={audienceCounts?.[campaign.audience] ?? null}
-                      onEdit={() => select(campaign.id)}
-                      onDuplicate={() => duplicate(campaign)}
-                      onDelete={
-                        campaign.status === "draft"
-                          ? () => setDeleting(campaign)
-                          : undefined
-                      }
-                    />
-                  ))}
-                </tbody>
-              </table>
+            <div className="mk-cards">
+              {campaigns.map((campaign) => (
+                <CampaignCard
+                  key={campaign.id}
+                  campaign={campaign}
+                  audienceCount={audienceCounts?.[campaign.audience] ?? null}
+                  onEdit={() => select(campaign.id)}
+                  onDuplicate={() => duplicate(campaign)}
+                  onDelete={campaign.status === "draft" ? () => setDeleting(campaign) : undefined}
+                />
+              ))}
             </div>
           )}
 
-          <Dialog
+          <ConfirmDialog
             open={deleting !== null}
-            onOpenChange={(open) => !open && setDeleting(null)}
+            title="Delete this draft?"
+            confirmLabel="Delete"
+            onCancel={() => setDeleting(null)}
+            onConfirm={confirmDelete}
           >
-            <DialogContent className={DARK_DIALOG}>
-              <DialogHeader>
-                <DialogTitle className="font-display text-xl text-[#e5e2e1]">
-                  Delete this draft?
-                </DialogTitle>
-              </DialogHeader>
-
-              <div className="space-y-4">
-                <p className="text-sm text-[rgba(229,226,225,0.68)]">
-                  &ldquo;{deleting?.subject || "This draft"}&rdquo; will be gone
-                  for good.
-                </p>
-
-                <div className="flex justify-end gap-3">
-                  <button
-                    type="button"
-                    className={DIALOG_GHOST_BTN}
-                    onClick={() => setDeleting(null)}
-                  >
-                    Keep it
-                  </button>
-                  <button
-                    type="button"
-                    className={DIALOG_BOOK_BTN}
-                    onClick={confirmDelete}
-                  >
-                    Delete
-                  </button>
-                </div>
-              </div>
-            </DialogContent>
-          </Dialog>
+            &ldquo;{deleting?.subject || "This draft"}&rdquo; will be gone for good.
+          </ConfirmDialog>
         </>
       )}
 
@@ -636,7 +576,7 @@ export function CampaignsPane() {
   );
 }
 
-function CampaignRow({
+function CampaignCard({
   campaign,
   audienceCount,
   onEdit,
@@ -651,65 +591,48 @@ function CampaignRow({
    *  actually went to customers. */
   onDelete?: () => void;
 }) {
-  const statusCls: Record<string, string> = {
-    draft: "admin-status",
-    sending: "admin-status is-wait",
-    sent: "admin-status is-ok",
-    failed: "admin-status is-wait",
-  };
+  const sent = campaign.status === "sent";
+  const when = sent && campaign.sent_at ? campaign.sent_at : campaign.updated_at;
 
   return (
-    <tr onClick={onEdit} style={{ cursor: "pointer" }}>
-      <td>
-        <span className="admin-name">
-          {campaign.subject || "No subject yet"}
-        </span>
-      </td>
-      <td className="admin-muted">{campaign.map_id || ""}</td>
-      <td className="admin-muted">
-        {audienceCount ?? "—"} ·{" "}
-        {AUDIENCE_LABELS[campaign.audience] ?? campaign.audience}
-      </td>
-      <td>
-        <span className={statusCls[campaign.status]}>
+    <article className={`mk-card is-${campaign.status}`} onClick={onEdit}>
+      <header>
+        <span className="mk-badge" data-status={campaign.status}>
           {STATUS_LABELS[campaign.status] ?? campaign.status}
         </span>
-      </td>
-      <td className="admin-row-acts">
-        <button
-          type="button"
-          className="admin-edit"
-          onClick={(e) => {
-            e.stopPropagation();
-            onDuplicate();
-          }}
-        >
-          <Copy size={14} />
-        </button>
-        {onDelete && (
-          <button
-            type="button"
-            className="admin-edit"
-            onClick={(e) => {
-              e.stopPropagation();
-              onDelete();
-            }}
-          >
-            <Trash2 size={14} />
-          </button>
-        )}
-        <button
-          type="button"
-          className="admin-edit"
-          onClick={(e) => {
-            e.stopPropagation();
-            onEdit();
-          }}
-        >
+        <time dateTime={when}>
+          {sent ? "Sent " : "Edited "}
+          {new Date(when).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}
+        </time>
+      </header>
+      <h3>{campaign.subject || "No subject yet"}</h3>
+      {campaign.map_id && <code>{campaign.map_id}</code>}
+      <p className="mk-card-aud">
+        <Users size={14} />
+        {audienceCount ?? "—"} · {AUDIENCE_LABELS[campaign.audience] ?? campaign.audience}
+      </p>
+      {sent && (
+        <p className="mk-card-sent">
+          <Send size={13} />
+          Reached {campaign.sent_count.toLocaleString("en-GB")}
+          {campaign.failed_count > 0 && <em> · {campaign.failed_count} failed</em>}
+        </p>
+      )}
+      <footer onClick={(e) => e.stopPropagation()}>
+        <button type="button" className="mk-card-main" onClick={onEdit}>
+          <Pencil size={14} />
           {campaign.status === "draft" ? "Edit" : "View"}
         </button>
-      </td>
-    </tr>
+        <button type="button" onClick={onDuplicate} aria-label="Duplicate" title="Duplicate">
+          <Copy size={15} />
+        </button>
+        {onDelete && (
+          <button type="button" className="mk-card-del" onClick={onDelete} aria-label="Delete this draft" title="Delete this draft">
+            <Trash2 size={15} />
+          </button>
+        )}
+      </footer>
+    </article>
   );
 }
 
@@ -1306,111 +1229,72 @@ function CampaignEditor({
           </form>
 
           {/* Send this letter — one panel for reviewing the real HTML and
-              sending it, matching the reference build's single send-layer
-              rather than a separate "send a test" dialog with no way to see
-              what it's actually testing. */}
-          <Dialog open={sendPanelOpen} onOpenChange={setSendPanelOpen}>
-            <DialogContent className={`${DARK_DIALOG} sm:max-w-xl`}>
-              <DialogHeader>
-                <DialogTitle className="font-display text-xl text-[#e5e2e1]">
-                  Send this letter
-                </DialogTitle>
-              </DialogHeader>
-              <div className="space-y-4">
-                <p className="text-sm text-[rgba(229,226,225,0.68)]">
-                  This goes out to {audienceCount ?? "every"} subscribed{" "}
-                  {audience === "active"
-                    ? "address"
-                    : AUDIENCE_LABELS[audience].toLowerCase()}{" "}
-                  right away, and can&rsquo;t be undone. Save any changes first
-                  — sending locks the campaign.
-                </p>
-                <p className="text-sm text-[rgba(229,226,225,0.68)]">
-                  {audienceCount === null ? "—" : audienceCount}{" "}
-                  {audienceCount === 1 ? "address" : "addresses"} —{" "}
-                  {AUDIENCE_LABELS[audience]}.
-                </p>
+              sending it, so the test is of exactly what will go out. */}
+          <OrderDialog open={sendPanelOpen} onOpenChange={setSendPanelOpen} title="Send this letter">
+            <div className="mk-send">
+              <div className="mk-send-letter">
+                {previewLoading ? (
+                  <p className="mk-send-note">Rendering…</p>
+                ) : previewError ? (
+                  <p className="mk-send-note is-bad">{previewError}</p>
+                ) : (
+                  <iframe title="Letter" srcDoc={previewHtml ?? ""} />
+                )}
+              </div>
 
-                <div className="overflow-hidden rounded-[3px] border border-[rgba(201,162,74,0.35)] bg-[#050505]">
-                  {previewLoading ? (
-                    <p className="p-8 text-center text-sm text-[rgba(229,226,225,0.5)]">
-                      Rendering…
-                    </p>
-                  ) : previewError ? (
-                    <p className="p-8 text-center text-sm text-[#e5a2a2]">
-                      {previewError}
-                    </p>
-                  ) : (
-                    <iframe
-                      title="Letter"
-                      srcDoc={previewHtml ?? ""}
-                      className="h-[420px] w-full bg-white"
-                    />
-                  )}
+              <div className="mk-send-side">
+                <div className="mk-send-aud">
+                  <Users size={18} />
+                  <div>
+                    <b>
+                      {audienceCount === null ? "—" : audienceCount.toLocaleString("en-GB")}{" "}
+                      {audienceCount === 1 ? "address" : "addresses"}
+                    </b>
+                    <span>{AUDIENCE_LABELS[audience]}</span>
+                  </div>
                 </div>
+                <p className="mk-send-warn">
+                  Sending goes out right away and can&rsquo;t be undone, and it locks the campaign. Save any changes
+                  first. Opted-out addresses stay off.
+                </p>
 
-                <div className="space-y-1.5">
-                  <label className="block text-[0.68rem] uppercase tracking-[0.14em] text-[rgba(229,226,225,0.68)]">
-                    Test address
-                  </label>
+                <label className="ss-field">
+                  <span>Send a test to</span>
                   <input
                     type="email"
                     value={testEmail}
                     onChange={(e) => setTestEmail(e.target.value)}
                     placeholder="you@sweet1ne.com"
                     autoComplete="email"
-                    className={`w-full rounded-[3px] border px-3 py-2.5 text-sm ${DIALOG_FIELD}`}
+                    inputMode="email"
                   />
-                  <p className="text-xs text-[rgba(229,226,225,0.5)]">
-                    Sends this HTML letter to one inbox. Does not mark the
-                    campaign sent. Opted-out addresses stay off the live send.
-                  </p>
-                </div>
+                  <small className="ss-note">
+                    Sends this letter to one inbox only. It does not mark the campaign sent.
+                  </small>
+                </label>
 
-                <div className="flex flex-wrap justify-end gap-3">
-                  <button
-                    type="button"
-                    className={DIALOG_GHOST_BTN}
-                    onClick={() => setSendPanelOpen(false)}
-                  >
-                    Back
-                  </button>
-                  <button
-                    type="button"
-                    className={DIALOG_GHOST_BTN}
-                    onClick={openLetter}
-                    disabled={!previewHtml}
-                  >
-                    Preview
-                  </button>
-                  <button
-                    type="button"
-                    className={DIALOG_GHOST_BTN}
-                    onClick={copyLetterHtml}
-                    disabled={!previewHtml}
-                  >
-                    Copy HTML
-                  </button>
-                  <button
-                    type="button"
-                    className={DIALOG_BOOK_BTN}
-                    onClick={sendTest}
-                    disabled={sendingTest || !testEmail}
-                  >
+                <div className="mk-send-acts">
+                  <button type="button" className="ss-ghost" onClick={sendTest} disabled={sendingTest || !testEmail}>
                     {sendingTest ? "Sending…" : "Send test"}
                   </button>
-                  <button
-                    type="button"
-                    className={DIALOG_BOOK_BTN}
-                    onClick={confirmSend}
-                    disabled={sending || blocks.length === 0}
-                  >
-                    {sending ? "Sending…" : "Send to the list"}
+                  <button type="button" className="ss-ghost" onClick={openLetter} disabled={!previewHtml}>
+                    Open full size
+                  </button>
+                  <button type="button" className="ss-ghost" onClick={copyLetterHtml} disabled={!previewHtml}>
+                    Copy HTML
                   </button>
                 </div>
+
+                <button type="button" className="admin-book mk-send-go" onClick={confirmSend} disabled={sending || blocks.length === 0}>
+                  <Send size={15} />
+                  {sending ? "Sending…" : "Send to the list"}
+                </button>
+                <button type="button" className="ss-ghost" onClick={() => setSendPanelOpen(false)}>
+                  Back to editing
+                </button>
               </div>
-            </DialogContent>
-          </Dialog>
+            </div>
+          </OrderDialog>
         </>
       )}
     </section>

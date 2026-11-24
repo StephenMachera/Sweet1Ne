@@ -19,6 +19,16 @@ from app.services.promos import category_map, price_for, active_promos
 from app.services import promotions as promotions_service
 
 router = APIRouter()
+
+
+def _clean_name(raw: str | None, branch: Branch) -> str | None:
+    """The guest's name, kept only when the company asks for one."""
+    name = (raw or "").strip()
+    if not name:
+        return None
+    tenant = branch.tenant if hasattr(branch, "tenant") else None
+    blob = (tenant.settings if tenant is not None else None) or {}
+    return name[:80] if blob.get("ask_for_customer_name") else None
 @router.post("/orders", response_model=OrderOut)
 def create_order(
     payload: OrderCreate,
@@ -43,6 +53,7 @@ def create_order(
         table_id=table.id,
         seat_number=payload.seat_number,
         special_request=payload.special_request,
+        customer_name=_clean_name(payload.customer_name, branch),
         status=OrderStatus.pending,
         total_amount=0,
         guest_id=payload.guest_id,

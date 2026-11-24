@@ -24,9 +24,9 @@ import { AdminLoading } from "@/components/admin/admin-loading";
 // defined under that class) don't cascade here and the panel, its text
 // and its .admin-book buttons would all render uncolored without them.
 const DARK_DIALOG =
-  "border border-[rgba(201,162,74,0.42)] bg-[#0c0c0c] text-[#e5e2e1] sm:max-w-md";
+  "border border-[rgba(var(--gold-rgb,201,162,74),0.42)] bg-[var(--panel,#0c0c0c)] text-[var(--ivory,#e5e2e1)] sm:max-w-md";
 const DIALOG_BOOK_BTN =
-  "inline-block rounded-[3px] border border-[rgba(201,162,74,0.9)] bg-transparent px-[1.15rem] py-[0.7rem] text-[0.75rem] font-semibold uppercase tracking-[0.12em] text-[#c9a24a] hover:bg-[#c9a24a] hover:text-[#0e0e0e]";
+  "inline-block rounded-[3px] border border-[rgba(var(--gold-rgb,201,162,74),0.9)] bg-transparent px-[1.15rem] py-[0.7rem] text-[0.75rem] font-semibold uppercase tracking-[0.12em] text-[var(--gold,#c9a24a)] hover:bg-[var(--gold,#c9a24a)] hover:text-[var(--on-gold,#0e0e0e)]";
 
 type Place = "both" | "lewisham" | "chingford";
 type StateFilter = "all" | "listed" | "draft" | "past";
@@ -426,11 +426,11 @@ export default function AdminEventsPage() {
       <Dialog open={confirmDelete !== null} onOpenChange={(open) => !open && setConfirmDelete(null)}>
         <DialogContent className={DARK_DIALOG}>
           <DialogHeader>
-            <DialogTitle className="font-display text-xl text-[#e5e2e1]">
+            <DialogTitle className="font-display text-xl text-[var(--ivory,#e5e2e1)]">
               Remove {confirmDelete?.title}?
             </DialogTitle>
           </DialogHeader>
-          <p className="text-sm text-[rgba(229,226,225,0.68)]">
+          <p className="text-sm text-[var(--ivory-dim,rgba(229,226,225,0.68))]">
             This takes the night off the public What&rsquo;s next. You can turn it back on from
             the Draft filter any time — its page and link stay intact.
           </p>

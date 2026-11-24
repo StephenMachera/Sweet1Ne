@@ -1,10 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { createPortal } from "react-dom";
+import { Pencil, Power } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { PromoForm, type Promo } from "./promo-form";
 import { AdminLoading } from "@/components/admin/admin-loading";
+import { SideSheet } from "@/components/ui/side-sheet";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { ScrollRow } from "@/components/ui/scroll-row";
+import { Kpi } from "@/components/reports/report-kit";
 
 type Option = { id: string; name: string };
 
@@ -31,9 +35,11 @@ function isLive(promo: Promo) {
 export function PromoList({
   tone,
   showBranchPicker,
+  onBack,
 }: {
   tone: "admin" | "branch";
   showBranchPicker: boolean;
+  onBack?: () => void;
 }) {
   const [promos, setPromos] = useState<Promo[]>([]);
   const [branches, setBranches] = useState<Option[]>([]);
@@ -41,15 +47,10 @@ export function PromoList({
   const [error, setError] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Promo | undefined>();
-  const [drawerSlot, setDrawerSlot] = useState<Element | null>(null);
+  const [confirmOff, setConfirmOff] = useState<Promo | null>(null);
+  const [filter, setFilter] = useState<"all" | "live" | "scheduled" | "off">("all");
 
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- reading a real DOM node from a sibling tree, only available after commit
-    setDrawerSlot(document.getElementById("admin-drawer-slot"));
-  }, []);
-
-  // tone is kept on the prop for every caller — branch and admin now share
-  // the one .admin-* look below, so it's no longer read here.
+  // tone is kept on the prop for every caller: branch and admin share one look.
   void tone;
 
   const load = useCallback(
@@ -65,12 +66,13 @@ export function PromoList({
     load();
     if (showBranchPicker) {
       apiFetch("/branches")
-        .then((list) => setBranches(list.map((b: any) => ({ id: b.id, name: b.name }))))
+        .then((list) => setBranches(list.map((b: { id: string; name: string }) => ({ id: b.id, name: b.name }))))
         .catch(() => setBranches([]));
     }
   }, [load, showBranchPicker]);
 
   async function remove(promo: Promo) {
+    setConfirmOff(null);
     setError(null);
     try {
       await apiFetch(`/promos/${promo.id}`, { method: "DELETE" });
@@ -93,58 +95,85 @@ export function PromoList({
     }
   }
 
+  const stateOf = (p: Promo) => (!p.is_active ? "off" : isLive(p) ? "live" : "scheduled");
   const live = promos.filter(isLive);
+  const shown = promos.filter((p) => filter === "all" || stateOf(p) === filter);
 
   return (
     <>
-      <p className="admin-dek">
-        Discounts on real menu items, sub-categories or a whole category — automatic and shown
-        right on the menu, unless a code is set, which only unlocks it for a guest who types it in.
-        {" "}{live.length} live of {promos.length}.
-      </p>
+      <header className="od-head">
+        <div>
+          <h1>Item discounts</h1>
+          <p className="od-sub">
+            <strong>{live.length} live</strong> of {promos.length} · automatic and shown right on the menu, unless a code is set
+          </p>
+        </div>
+        <span className="od-head-acts">
+          {onBack && (
+            <button type="button" className="admin-edit" onClick={onBack}>
+              Back to promotions
+            </button>
+          )}
+          <button
+            type="button"
+            className="admin-book"
+            onClick={() => {
+              setEditing(undefined);
+              setFormOpen(true);
+            }}
+          >
+            + New discount
+          </button>
+        </span>
+      </header>
 
-      {error && <p className="admin-hold mb-3 text-sm">{error}</p>}
+      {error && <p className="st-error" role="alert">{error}</p>}
 
-      <div className="admin-tools">
-        <button
-          type="button"
-          className="admin-book"
-          onClick={() => {
-            setEditing(undefined);
-            setFormOpen(true);
-          }}
-        >
-          New discount
-        </button>
+      <section className="rp-kpis" aria-label="Summary">
+        <Kpi label="Live" value={live.length} note="Taking money off now" />
+        <Kpi label="Scheduled" value={promos.filter((p) => stateOf(p) === "scheduled").length} note="Waiting for their start date" />
+        <Kpi label="Turned off" value={promos.filter((p) => stateOf(p) === "off").length} note="Kept so you can bring them back" />
+      </section>
+
+      <div className="ix-bar">
+        <ScrollRow className="od-seg no-scrollbar">
+          {(["all", "live", "scheduled", "off"] as const).map((f) => (
+            <button key={f} type="button" className={filter === f ? "is-on" : undefined} onClick={() => setFilter(f)}>
+              {f === "all" ? "All" : f === "live" ? "Live" : f === "scheduled" ? "Scheduled" : "Off"}
+            </button>
+          ))}
+        </ScrollRow>
       </div>
 
       {loading ? (
         <AdminLoading />
-      ) : promos.length === 0 ? (
-        <p className="admin-empty">No discounts yet. Create one to discount an item, a sub-category, or a whole category.</p>
+      ) : shown.length === 0 ? (
+        <p className="od-empty">
+          {promos.length === 0
+            ? "No discounts yet. Create one to discount an item, a sub-category, or a whole category."
+            : "Nothing matches that filter."}
+        </p>
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {promos.map((promo) => {
-            const running = isLive(promo);
+        <div className="pm-grid">
+          {shown.map((promo) => {
+            const st = stateOf(promo);
             return (
-              <article key={promo.id} className={running ? "admin-card" : "admin-card is-wait"}>
+              <article key={promo.id} className={`pm-card is-${st}`}>
+                <div className="pm-top">
+                  <span className={`pm-state is-${st}`}>{st === "live" ? "Live" : st === "scheduled" ? "Scheduled" : "Off"}</span>
+                  {promo.code && <span className="pm-code">Code {promo.code}</span>}
+                </div>
+                <strong className="pm-offer">
+                  {promo.discount_type === "percentage" ? `${promo.discount_percent}% off` : gbp.format(promo.fixed_price ?? 0)}
+                </strong>
                 <h2>{promo.title}</h2>
-                <p className="admin-stat">
-                  {promo.discount_type === "percentage"
-                    ? `${promo.discount_percent}% off`
-                    : gbp.format(promo.fixed_price ?? 0)}
-                </p>
-                {promo.description && <p>{promo.description}</p>}
-                <p className="text-[var(--ivory-dim)]">
+                {promo.description && <p className="pm-desc">{promo.description}</p>}
+                <p className="pm-meta">
                   {promo.target_name ?? "—"} · {windowLabel(promo)}
-                  {promo.code && ` · Code ${promo.code}`}
                   {showBranchPicker &&
                     ` · ${promo.branch_id ? branches.find((b) => b.id === promo.branch_id)?.name ?? "one branch" : "All branches"}`}
                 </p>
-                <p className="admin-status" style={{ marginTop: "0.4rem" }}>
-                  {promo.is_active ? (running ? "Live" : "Scheduled") : "Off"}
-                </p>
-                <div className="admin-row-acts" style={{ marginTop: "0.6rem" }}>
+                <div className="pm-acts">
                   <button
                     type="button"
                     className="admin-edit"
@@ -153,15 +182,15 @@ export function PromoList({
                       setFormOpen(true);
                     }}
                   >
-                    Edit
+                    <Pencil size={14} /> Edit
                   </button>
                   {promo.is_active ? (
-                    <button type="button" className="admin-edit" onClick={() => remove(promo)}>
-                      Turn off
+                    <button type="button" className="admin-edit" onClick={() => setConfirmOff(promo)}>
+                      <Power size={14} /> Turn off
                     </button>
                   ) : (
                     <button type="button" className="admin-edit" onClick={() => reactivate(promo)}>
-                      Turn back on
+                      <Power size={14} /> Turn back on
                     </button>
                   )}
                 </div>
@@ -171,31 +200,43 @@ export function PromoList({
         </div>
       )}
 
-      {formOpen &&
-        drawerSlot &&
-        createPortal(
-          <aside className="admin-drawer-edit is-builder">
-            <h2>{editing ? "Edit discount" : "New discount"}</h2>
-            <p className="admin-dek">Customers see this reflected in the real price on the menu.</p>
-            <PromoForm
-              promo={editing}
-              branches={showBranchPicker ? branches : undefined}
-              tone={tone}
-              onSaved={(saved) => {
-                setPromos((prev) =>
-                  editing ? prev.map((p) => (p.id === saved.id ? saved : p)) : [saved, ...prev]
-                );
-                setFormOpen(false);
-                setEditing(undefined);
-              }}
-              onCancel={() => {
-                setFormOpen(false);
-                setEditing(undefined);
-              }}
-            />
-          </aside>,
-          drawerSlot
-        )}
+      <SideSheet
+        open={formOpen}
+        onOpenChange={(o) => {
+          if (!o) {
+            setFormOpen(false);
+            setEditing(undefined);
+          }
+        }}
+        title={editing ? "Edit discount" : "New discount"}
+        description="Customers see this reflected in the real price on the menu."
+      >
+        <PromoForm
+          key={editing?.id ?? "new"}
+          promo={editing}
+          branches={showBranchPicker ? branches : undefined}
+          tone={tone}
+          onSaved={(saved) => {
+            setPromos((prev) => (editing ? prev.map((p) => (p.id === saved.id ? saved : p)) : [saved, ...prev]));
+            setFormOpen(false);
+            setEditing(undefined);
+          }}
+          onCancel={() => {
+            setFormOpen(false);
+            setEditing(undefined);
+          }}
+        />
+      </SideSheet>
+
+      <ConfirmDialog
+        open={confirmOff !== null}
+        title="Turn this discount off?"
+        confirmLabel="Turn off"
+        onConfirm={() => confirmOff && remove(confirmOff)}
+        onCancel={() => setConfirmOff(null)}
+      >
+        {confirmOff?.title} stops taking money off straight away. You can turn it back on later.
+      </ConfirmDialog>
     </>
   );
 }

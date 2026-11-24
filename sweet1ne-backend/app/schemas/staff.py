@@ -16,6 +16,7 @@ class StaffOut(BaseModel):
     email: str
     full_name: str | None
     phone: str | None
+    picture_url: str | None = None
     is_active: bool
     role_name: str
     permissions: list[str]
@@ -55,6 +56,39 @@ class StaffDetailOut(StaffListOut):
     salary: float | None
     pay_type: str | None
     notes: str | None
+
+
+class ProfileOut(StaffDetailOut):
+    """The signed-in person's own record. Everyone sees their own personal
+    details; the pay/employment ones are filled in only for someone allowed to
+    see them (`can_edit_all`)."""
+    can_edit_all: bool
+
+
+class ProfileUpdate(BaseModel):
+    # About themselves — any signed-in staff member.
+    full_name: str | None = None
+    phone: str | None = None
+    picture_url: str | None = None
+    date_of_birth: date | None = None
+    address: str | None = None
+    emergency_contact_name: str | None = None
+    emergency_contact_phone: str | None = None
+    # Only for a super-admin (or someone who can see staff pay); ignored otherwise.
+    email: str | None = None
+    employment_type: str | None = None
+    shift_pattern: str | None = None
+    hire_date: datetime | None = None
+    national_insurance_number: str | None = None
+    right_to_work_verified: bool | None = None
+    salary: float | None = None
+    pay_type: str | None = None
+    notes: str | None = None
+
+
+class PasswordChange(BaseModel):
+    current_password: str
+    new_password: str
 
 
 class StaffUpdate(BaseModel):

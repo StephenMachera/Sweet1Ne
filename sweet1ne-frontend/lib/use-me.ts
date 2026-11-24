@@ -24,19 +24,28 @@ export function useMe() {
   useEffect(() => {
     let cancelled = false;
 
-    apiFetch("/auth/me")
-      .then((data: Me) => {
-        if (!cancelled) setMe(data);
-      })
-      .catch(() => {
-        if (!cancelled) setMe(null);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
+    const load = () =>
+      apiFetch("/auth/me")
+        .then((data: Me) => {
+          if (!cancelled) setMe(data);
+        })
+        .catch(() => {
+          if (!cancelled) setMe(null);
+        })
+        .finally(() => {
+          if (!cancelled) setLoading(false);
+        });
+
+    load();
+    // The profile page announces a change so the corner circle updates at once.
+    const reload = () => {
+      load();
+    };
+    window.addEventListener("sweet1ne:me-changed", reload);
 
     return () => {
       cancelled = true;
+      window.removeEventListener("sweet1ne:me-changed", reload);
     };
   }, []);
 

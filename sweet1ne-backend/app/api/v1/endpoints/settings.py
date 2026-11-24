@@ -108,9 +108,9 @@ def update_branch_settings(
     db: Session = Depends(get_db),
 ):
     branch = db.get(Branch, branch_id)
-    if branch is None or branch.tenant_id != staff.tenant_id:
+    if branch is None or str(branch.tenant_id) != staff.tenant_id:
         raise HTTPException(status_code=404, detail="Branch not found")
-    if staff.branch_id is not None and branch.id != staff.branch_id:
+    if staff.branch_id is not None and str(branch.id) != staff.branch_id:
         raise HTTPException(status_code=403, detail="Not allowed to change this branch")
 
     updates = payload.model_dump(exclude_unset=True)
@@ -121,6 +121,15 @@ def update_branch_settings(
             setattr(branch, field, value)
         else:
             blob[field] = value
+
+    # Cross-checks on the merged result, so changing one half of a pair can't
+    # leave the pair contradicting itself.
+    lo, hi = int(blob.get("prep_minutes_min", 15)), int(blob.get("prep_minutes_max", 25))
+    if lo > hi:
+        raise HTTPException(status_code=422, detail="The shortest wait can't be longer than the longest.")
+    warn, alert = int(blob.get("overdue_warning_minutes", 10)), int(blob.get("overdue_alert_minutes", 20))
+    if warn >= alert:
+        raise HTTPException(status_code=422, detail="The amber warning has to come before the red one.")
 
     branch.settings = blob
 

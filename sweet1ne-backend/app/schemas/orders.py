@@ -1,5 +1,5 @@
 import uuid
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from datetime import datetime
 
 class OrderReadIn(BaseModel):
@@ -13,6 +13,7 @@ class OrderCreate(BaseModel):
     qr_token: str
     seat_number: int | None = None
     special_request: str | None = None
+    customer_name: str | None = Field(default=None, max_length=80)
     items: list[OrderItemIn]
     # A live code-kind promotion's code, as already shown to this guest on
     # the table phone (see PublicTableOut.promotion) — re-validated here
@@ -35,6 +36,8 @@ class OrderItemOut(BaseModel):
     total_price: float
     created_at: datetime
     menu_item_title: str | None
+    # pending until the kitchen or bar starts this line
+    status: str = "pending"
 
 
 class OrderOut(BaseModel):
@@ -45,6 +48,7 @@ class OrderOut(BaseModel):
     seat_number: int | None
     status: str
     special_request: str | None
+    customer_name: str | None = None
     total_amount: float
     promo_code: str | None = None
     order_items: list[OrderItemOut]
@@ -63,7 +67,10 @@ class OrderUpdate(BaseModel):
     cancel: bool = False
 
 class StaffOrderCreate(BaseModel):
-    table_id: uuid.UUID
+    # Optional: a table that hasn't been set up yet shouldn't stop an order.
+    table_id: uuid.UUID | None = None
+    # Only a director needs this (to say which branch a table-less order is for).
+    branch_id: uuid.UUID | None = None
     seat_number: int | None = None
     special_request: str | None = None
     items: list[OrderItemIn]

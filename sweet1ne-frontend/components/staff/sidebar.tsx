@@ -44,7 +44,7 @@ function useUnreadOrdersCount(me: Me | null): number | null {
   const [count, setCount] = useState<number | null>(null);
 
   useEffect(() => {
-    if (!me || !hasPermission(me, "view_orders")) return;
+    if (!me || !(hasPermission(me, "view_orders") || hasPermission(me, "view_own_orders"))) return;
     let cancelled = false;
     function check() {
       apiFetch("/staff/orders?period=daily")
@@ -143,7 +143,9 @@ function AdminRail({ basePath, branchName }: { basePath: string; branchName?: st
     ...group,
     items: group.items.filter(
       (item) =>
-        hasPermission(me, item.permission) &&
+        (hasPermission(me, item.permission) ||
+          (!!item.orPermission && hasPermission(me, item.orPermission)) ||
+          (!!item.branchPermission && basePath !== "/admin" && hasPermission(me, item.branchPermission))) &&
         !(item.hideWithPermission && hasPermission(me, item.hideWithPermission))
     ),
   })).filter((group) => group.items.length > 0);
@@ -199,7 +201,7 @@ function AdminRail({ basePath, branchName }: { basePath: string; branchName?: st
         onClick={close}
       />
 
-      <nav id="admin-menu" aria-label="Admin">
+      <nav id="admin-menu" aria-label="Admin" className="no-scrollbar">
         {visibleGroups.map((group) => (
           <div className="admin-rail-group" key={group.heading}>
             <p className="admin-rail-label">{group.heading}</p>

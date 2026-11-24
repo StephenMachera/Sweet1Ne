@@ -79,18 +79,24 @@ export function TableForm({
     }
   }
 
-  return (
-    <form onSubmit={handleSubmit} className="admin-form">
-      <fieldset disabled={saving} className="contents">
-        {error && (
-          <p role="alert" className="admin-hold mb-3 text-sm">
-            {error}
-          </p>
-        )}
+  const MODES: { key: string; label: string; hint: string }[] = [
+    { key: "", label: "Same as restaurant", hint: "Follows the branch setting" },
+    { key: "waiter", label: "Ask a waiter", hint: "Guests browse, staff take the order" },
+    { key: "app", label: "Order on the phone", hint: "Guests order themselves" },
+  ];
 
+  return (
+    <form onSubmit={handleSubmit} className="ss-form">
+      {error && (
+        <p role="alert" className="ss-error">
+          {error}
+        </p>
+      )}
+
+      <fieldset disabled={saving} className="ss-form" style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
         {needsBranchPick && branches && (
-          <label>
-            Branch
+          <label className="ss-field">
+            <span>Branch</span>
             <select required value={branchId} onChange={(e) => setBranchId(e.target.value)}>
               <option value="">Choose a branch…</option>
               {branches.map((b) => (
@@ -102,42 +108,46 @@ export function TableForm({
           </label>
         )}
 
-        <div className="admin-row">
-          <label>
-            Table number
-            <input type="number" min="1" required value={number} onChange={(e) => setNumber(e.target.value)} />
+        <div className="ss-two">
+          <label className="ss-field">
+            <span>Table number</span>
+            <input type="number" inputMode="numeric" min="1" required value={number} onChange={(e) => setNumber(e.target.value)} />
           </label>
-          <label>
-            Seats
-            <input type="number" min="1" required value={seats} onChange={(e) => setSeats(e.target.value)} />
+          <label className="ss-field">
+            <span>Seats</span>
+            <input type="number" inputMode="numeric" min="1" required value={seats} onChange={(e) => setSeats(e.target.value)} />
           </label>
         </div>
 
-        <label>
-          Area
-          <EmojiField
-            value={region}
-            onChange={setRegion}
-            placeholder="e.g. Patio, Main floor, Bar"
-          />
+        <label className="ss-field">
+          <span>Area</span>
+          <EmojiField value={region} onChange={setRegion} placeholder="e.g. Patio, Main floor, Bar" />
         </label>
 
         {table && (
-          <label>
-            How this table orders
-            <select value={orderMode} onChange={(e) => setOrderMode(e.target.value)}>
-              <option value="">Same as restaurant</option>
-              <option value="waiter">Ask a waiter</option>
-              <option value="app">Order on the phone</option>
-            </select>
-          </label>
+          <div>
+            <p className="ss-label">How this table orders</p>
+            <div className="ss-chips" role="group" aria-label="How this table orders">
+              {MODES.map((m) => (
+                <button
+                  key={m.key}
+                  type="button"
+                  title={m.hint}
+                  className={orderMode === m.key ? "is-on" : undefined}
+                  onClick={() => setOrderMode(m.key)}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+          </div>
         )}
 
-        <div className="flex gap-3 pt-1">
+        <div className="ss-actions">
           <button type="submit" className="admin-book" disabled={saving}>
             {saving ? "Saving…" : table ? "Save changes" : "Create table"}
           </button>
-          <button type="button" className="admin-book" onClick={onCancel}>
+          <button type="button" className="ss-ghost" onClick={onCancel}>
             Cancel
           </button>
         </div>

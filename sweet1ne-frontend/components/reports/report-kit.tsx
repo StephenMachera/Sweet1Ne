@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import type { LucideIcon } from "lucide-react";
 import {
   BarElement,
   CategoryScale,
@@ -11,6 +12,7 @@ import {
 } from "chart.js";
 import { Bar } from "react-chartjs-2";
 import { apiFetch } from "@/lib/api";
+import { useAdminTheme } from "@/lib/admin-theme";
 
 ChartJS.register(CategoryScale, LinearScale, BarElement, Tooltip);
 
@@ -52,13 +54,58 @@ export const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday",
 
 // ───────────────────────── charts ─────────────────────────
 
-// Validated against the admin's dark surface (see the Email activity tab):
-// #c9a24a for the main series, #3987e5 for a second one.
-export const GOLD = "#c9a24a";
+// Chart colours follow the admin theme. The names below are theme tokens (read
+// from the page when a chart draws, since a canvas can't use CSS variables),
+// so a chart is right in dark and in light.
+export const GOLD = "var(--gold)";
 export const BLUE = "#3987e5";
-export const INK = "#e5e2e1";
-export const MUTED = "rgba(229, 226, 225, 0.58)";
-export const GRID = "rgba(229, 226, 225, 0.08)";
+export const PREV = "var(--chart-prev)";
+
+type ChartColours = { ink: string; muted: string; grid: string; panel: string; line: string; gold: string; prev: string };
+const FALLBACK: ChartColours = {
+  ink: "#e5e2e1",
+  muted: "rgba(229, 226, 225, 0.58)",
+  grid: "rgba(229, 226, 225, 0.08)",
+  panel: "#0c0c0c",
+  line: "rgba(201, 162, 74, 0.35)",
+  gold: "#c9a24a",
+  prev: "rgba(229, 226, 225, 0.4)",
+};
+
+/** Reads the theme's colours from the page, again whenever the theme changes. */
+function useChartColours(anchor: React.RefObject<HTMLElement | null>) {
+  const { theme } = useAdminTheme();
+  const [colours, setColours] = useState<ChartColours>(FALLBACK);
+
+  useEffect(() => {
+    const el = anchor.current?.closest(".admin-shell") ?? document.querySelector(".admin-shell");
+    if (!el) return;
+    // after the theme attribute has landed on the page
+    const t = setTimeout(() => {
+      const c = getComputedStyle(el);
+      const get = (name: string, fallback: string) => c.getPropertyValue(name).trim() || fallback;
+      setColours({
+        ink: get("--ivory", FALLBACK.ink),
+        muted: get("--ivory-dim", FALLBACK.muted),
+        grid: get("--chart-grid", FALLBACK.grid),
+        panel: get("--panel", FALLBACK.panel),
+        line: get("--gold-line", FALLBACK.line),
+        gold: get("--gold", FALLBACK.gold),
+        prev: get("--chart-prev", FALLBACK.prev),
+      });
+    }, 30);
+    return () => clearTimeout(t);
+  }, [anchor, theme]);
+
+  return colours;
+}
+
+/** "var(--gold)" becomes the colour it stands for; plain colours pass through. */
+function resolveColour(value: string, c: ChartColours): string {
+  if (value === "var(--gold)") return c.gold;
+  if (value === "var(--chart-prev)") return c.prev;
+  return value;
+}
 
 /** Mounts its children only once scrolled into view, so a chart further
  * down the page plays its grow-in animation when the reader gets to it
@@ -115,9 +162,13 @@ export function BarChart({
   overlay?: boolean;
   names?: [string, string];
 }) {
+  const holder = useRef<HTMLDivElement>(null);
+  const c = useChartColours(holder);
+  const { theme } = useAdminTheme();
+  const paint = (value: string) => resolveColour(value, c);
   const fmt = (n: number) => (money ? `£${Math.round(n).toLocaleString("en-GB")}` : String(n));
   const valueTicks = {
-    color: MUTED,
+    color: c.muted,
     font: { size: 11 },
     precision: 0,
     callback: (v: string | number) => fmt(Number(v)),
@@ -130,11 +181,11 @@ export function BarChart({
     plugins: {
       legend: { display: false },
       tooltip: {
-        backgroundColor: "#0c0c0c",
-        borderColor: "rgba(201, 162, 74, 0.35)",
+        backgroundColor: c.panel,
+        borderColor: c.line,
         borderWidth: 1,
-        titleColor: INK,
-        bodyColor: INK,
+        titleColor: c.ink,
+        bodyColor: c.ink,
         displayColors: false,
         callbacks: {
           label: (ctx) => `${ctx.dataset.label ? `${ctx.dataset.label}: ` : ""}${fmt(Number(ctx.parsed[horizontal ? "x" : "y"]))}`,
@@ -144,37 +195,38 @@ export function BarChart({
     scales: {
       x: {
         beginAtZero: horizontal,
-        grid: { color: horizontal ? GRID : "transparent" },
+        grid: { color: horizontal ? c.grid : "transparent" },
         ticks: horizontal
           ? valueTicks
-          : { color: MUTED, font: { size: 11 }, maxRotation: 0, autoSkip: sparseLabels, maxTicksLimit: sparseLabels ? 8 : undefined },
-        border: { color: GRID },
+          : { color: c.muted, font: { size: 11 }, maxRotation: 0, autoSkip: sparseLabels, maxTicksLimit: sparseLabels ? 8 : undefined },
+        border: { color: c.grid },
       },
       y: {
         beginAtZero: true,
-        grid: { color: horizontal ? "transparent" : GRID },
-        ticks: horizontal ? { color: MUTED, font: { size: 11 } } : valueTicks,
-        border: { color: GRID },
+        grid: { color: horizontal ? "transparent" : c.grid },
+        ticks: horizontal ? { color: c.muted, font: { size: 11 } } : valueTicks,
+        border: { color: c.grid },
       },
     },
   };
 
   return (
     <Reveal height={height}>
-      <div role="img" aria-label={label} style={{ height }}>
+      <div role="img" aria-label={label} style={{ height }} ref={holder}>
         <Bar
+          key={theme}
           options={options}
           data={{
             labels,
             datasets: overlay && compare
               ? [
-                  { label: names?.[1], data: compare.values, backgroundColor: compare.color, borderRadius: 3, grouped: false, barPercentage: 0.95, categoryPercentage: 0.95 },
-                  { label: names?.[0], data: values, backgroundColor: color, borderRadius: 3, grouped: false, barPercentage: 0.55, categoryPercentage: 0.95 },
+                  { label: names?.[1], data: compare.values, backgroundColor: paint(compare.color), borderRadius: 5, grouped: false, barPercentage: 0.95, categoryPercentage: 0.95 },
+                  { label: names?.[0], data: values, backgroundColor: paint(color), borderRadius: 5, grouped: false, barPercentage: 0.55, categoryPercentage: 0.95 },
                 ]
               : [
-                  { label: names?.[0], data: values, backgroundColor: color, borderRadius: 3, maxBarThickness: 44 },
+                  { label: names?.[0], data: values, backgroundColor: paint(color), borderRadius: 5, maxBarThickness: 44 },
                   ...(compare
-                    ? [{ label: names?.[1], data: compare.values, backgroundColor: compare.color, borderRadius: 3, maxBarThickness: 44 }]
+                    ? [{ label: names?.[1], data: compare.values, backgroundColor: paint(compare.color), borderRadius: 5, maxBarThickness: 44 }]
                     : []),
                 ],
           }}
@@ -185,6 +237,125 @@ export function BarChart({
 }
 
 // ───────────────────────── small pieces ─────────────────────────
+
+export type Change = { dir: "up" | "down" | "flat" | "new"; pct: number };
+
+/** How a figure compares with the same figure a period earlier. */
+export function deltaOf(now: number, before: number): Change {
+  if (before === 0) return { dir: now > 0 ? "new" : "flat", pct: 0 };
+  const pct = Math.round(((now - before) / before) * 100);
+  return { dir: pct === 0 ? "flat" : pct > 0 ? "up" : "down", pct: Math.abs(pct) };
+}
+
+export function Delta({ change }: { change: Change }) {
+  const text =
+    change.dir === "new" ? "New" : change.dir === "flat" ? "Level" : `${change.dir === "up" ? "▲" : "▼"} ${change.pct}%`;
+  return (
+    <span className="rp-delta" data-dir={change.dir}>
+      {text}
+    </span>
+  );
+}
+
+/** One headline figure: what it is, the number, and how it moved. */
+export function Kpi({
+  label,
+  value,
+  note,
+  change,
+  icon: Icon,
+  small,
+  muted,
+}: {
+  label: string;
+  value: ReactNode;
+  note?: ReactNode;
+  change?: Change;
+  icon?: LucideIcon;
+  /** a long text value (a dish name) rather than a number */
+  small?: boolean;
+  muted?: boolean;
+}) {
+  return (
+    <article className={`rp-kpi${muted ? " is-muted" : ""}`}>
+      <div className="rp-kpi-top">
+        <span>{label}</span>
+        {Icon && (
+          <i>
+            <Icon size={16} />
+          </i>
+        )}
+      </div>
+      <strong className={small ? "is-text" : undefined}>{value}</strong>
+      <div className="rp-kpi-foot">
+        {change && <Delta change={change} />}
+        {note && <small>{note}</small>}
+      </div>
+    </article>
+  );
+}
+
+/** A titled stretch of the report, with an id so the jump links can reach it. */
+export function Section({ id, title, dek, children }: { id: string; title: string; dek?: string; children: ReactNode }) {
+  return (
+    <section id={id} className="rp-section">
+      <header>
+        <h2>{title}</h2>
+        {dek && <p>{dek}</p>}
+      </header>
+      {children}
+    </section>
+  );
+}
+
+export function JumpNav({ items }: { items: { id: string; label: string }[] }) {
+  return (
+    <nav className="rp-jump" aria-label="Jump to">
+      <span>Jump to</span>
+      {items.map((i) => (
+        <a
+          key={i.id}
+          href={`#${i.id}`}
+          onClick={(e) => {
+            e.preventDefault();
+            document.getElementById(i.id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+          }}
+        >
+          {i.label}
+        </a>
+      ))}
+    </nav>
+  );
+}
+
+/** A small area chart of a series, with the previous period faint behind it. */
+export function Sparkline({ values, previous, label }: { values: number[]; previous?: number[]; label: string }) {
+  if (values.length < 2) return null;
+  const W = 600;
+  const H = 130;
+  const top = Math.max(...values, ...(previous ?? []), 1);
+  const x = (i: number) => (i / (values.length - 1)) * W;
+  const y = (v: number) => H - 8 - (v / top) * (H - 22);
+  const line = (series: number[]) => series.map((v, i) => `${i === 0 ? "M" : "L"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
+  const last = values.length - 1;
+  return (
+    <svg className="rp-spark" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={label}>
+      <defs>
+        <linearGradient id="rp-spark-fill" x1="0" x2="0" y1="0" y2="1">
+          <stop offset="0%" stopColor="var(--gold)" stopOpacity="0.38" />
+          <stop offset="100%" stopColor="var(--gold)" stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      {previous && previous.length === values.length && (
+        <path d={line(previous)} fill="none" stroke="var(--chart-prev)" strokeWidth="2" strokeDasharray="5 5" vectorEffect="non-scaling-stroke" />
+      )}
+      <path d={`${line(values)} L${W},${H} L0,${H} Z`} fill="url(#rp-spark-fill)" />
+      <path d={line(values)} fill="none" stroke="var(--gold)" strokeWidth="2.5" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+      <circle cx={x(last)} cy={y(values[last])} r="4.5" fill="var(--gold)" stroke="var(--panel)" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+    </svg>
+  );
+}
+
 
 export function Tag({ children }: { children: ReactNode }) {
   return <span className="rg-tag">{children}</span>;

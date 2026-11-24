@@ -43,10 +43,10 @@ const MIN_PASSWORD_LENGTH = 8;
 // path uses literal hex/rgba values instead (same fix as the other admin
 // dialogs; see menu/events/reservations pages).
 const DIALOG_BOOK_BTN =
-  "inline-flex items-center justify-center rounded-[3px] border border-[rgba(201,162,74,0.9)] bg-transparent px-[1.15rem] py-[0.6rem] text-[0.75rem] font-semibold uppercase tracking-[0.1em] text-[#c9a24a] hover:bg-[#c9a24a] hover:text-[#0e0e0e] disabled:opacity-50";
+  "inline-flex items-center justify-center rounded-[3px] border border-[rgba(var(--gold-rgb,201,162,74),0.9)] bg-transparent px-[1.15rem] py-[0.6rem] text-[0.75rem] font-semibold uppercase tracking-[0.1em] text-[var(--gold,#c9a24a)] hover:bg-[var(--gold,#c9a24a)] hover:text-[var(--on-gold,#0e0e0e)] disabled:opacity-50";
 const DIALOG_GHOST_BTN =
-  "px-[1.15rem] py-[0.6rem] text-[0.75rem] uppercase tracking-[0.1em] text-[rgba(229,226,225,0.68)] hover:text-[#e5e2e1]";
-const DIALOG_FIELD = "border-[rgba(201,162,74,0.35)] bg-[#050505] text-[#e5e2e1]";
+  "px-[1.15rem] py-[0.6rem] text-[0.75rem] uppercase tracking-[0.1em] text-[var(--ivory-dim,rgba(229,226,225,0.68))] hover:text-[var(--ivory,#e5e2e1)]";
+const DIALOG_FIELD = "border-[rgba(var(--gold-rgb,201,162,74),0.35)] bg-[var(--bg,#050505)] text-[var(--ivory,#e5e2e1)]";
 
 export function StaffForm({
   roles,
@@ -76,11 +76,11 @@ export function StaffForm({
 
   const errorBox = isBranch
     ? "border border-danger/25 bg-danger-bg text-danger"
-    : "border border-[rgba(201,162,74,0.35)] bg-[#050505] text-[#c9a24a]";
-  const hintText = isBranch ? "text-slate-muted" : "text-[rgba(229,226,225,0.68)]";
+    : "border border-[rgba(var(--gold-rgb,201,162,74),0.35)] bg-[var(--bg,#050505)] text-[var(--gold,#c9a24a)]";
+  const hintText = isBranch ? "text-slate-muted" : "text-[var(--ivory-dim,rgba(229,226,225,0.68))]";
   const fieldClasses = isBranch ? "border-slate-border bg-white" : DIALOG_FIELD;
-  const panelBorder = isBranch ? "border-slate-border" : "border-[rgba(201,162,74,0.35)]";
-  const labelText = isBranch ? "text-navy" : "text-[#e5e2e1]";
+  const panelBorder = isBranch ? "border-slate-border" : "border-[rgba(var(--gold-rgb,201,162,74),0.35)]";
+  const labelText = isBranch ? "text-navy" : "text-[var(--ivory,#e5e2e1)]";
 
   const passwordTooShort =
     !sendInvite && password.length > 0 && password.length < MIN_PASSWORD_LENGTH;
@@ -171,7 +171,7 @@ export function StaffForm({
               className={`rounded-lg border px-4 py-3 text-sm ${
                 isBranch
                   ? "border-warning/30 bg-warning-bg text-warning"
-                  : "border-[rgba(201,162,74,0.35)] bg-[#050505] text-[#c9a24a]"
+                  : "border-[rgba(var(--gold-rgb,201,162,74),0.35)] bg-[var(--bg,#050505)] text-[var(--gold,#c9a24a)]"
               }`}
             >
               No roles have been set up yet. Ask your director to create one before adding staff.
@@ -271,7 +271,7 @@ export function StaffForm({
               />
               <p
                 className={`text-xs ${
-                  passwordTooShort ? (isBranch ? "text-danger" : "text-[#c9a24a]") : hintText
+                  passwordTooShort ? (isBranch ? "text-danger" : "text-[var(--gold,#c9a24a)]") : hintText
                 }`}
               >
                 At least {MIN_PASSWORD_LENGTH} characters. Make a note of it — you'll need to pass

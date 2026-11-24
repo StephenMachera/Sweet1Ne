@@ -51,17 +51,6 @@ export default function AdminPromotionsPage() {
       onShowDiscounts={() => setTab("discounts")}
     />
   ) : (
-    <>
-      <div className="admin-top">
-        <button
-          type="button"
-          className="admin-secondary-link"
-          onClick={() => setTab("promotions")}
-        >
-          Back to promotions
-        </button>
-      </div>
-      <PromoList tone="admin" showBranchPicker />
-    </>
+    <PromoList tone="admin" showBranchPicker onBack={() => setTab("promotions")} />
   );
 }

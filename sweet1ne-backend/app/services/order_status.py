@@ -46,3 +46,14 @@ def recompute_order_status(db: Session, order: Order) -> Order:
         db.refresh(order)
 
     return order
+
+
+def has_started(order: Order) -> bool:
+    """True once the kitchen or bar has begun ANY line of the order.
+
+    An order's own status is the status of its least-progressed line, so an
+    order with the kitchen's dish started and the bar's drink still waiting
+    reads "pending" — but it is already being prepared, and its lines can no
+    longer be replaced.
+    """
+    return any(item.status != "pending" for item in order.order_items)

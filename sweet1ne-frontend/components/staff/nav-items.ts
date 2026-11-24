@@ -27,7 +27,9 @@ export type NavItem = {
   href: string; // relative — combined with basePath ("/admin" or "/{branchSlug}")
   icon: LucideIcon;
   permission: string | null; // null = any logged-in staff
+  orPermission?: string; // …or this one instead
   hideWithPermission?: string; // hidden from anyone who also holds this one
+  branchPermission?: string; // …or this one, but only in a branch console (not /admin)
 };
 
 export type NavGroup = {
@@ -54,7 +56,7 @@ export const NAV_GROUPS: NavGroup[] = [
       // to actually load; a view_menu-only holder gets "Customer view"
       // below instead, which is the page they can really use.
       { label: "Menu", href: "/menu/manage", icon: UtensilsCrossed, permission: "edit_menu" },
-      { label: "The menu", href: "/menu/preview", icon: UtensilsCrossed, permission: "view_menu", hideWithPermission: "edit_menu" },
+      { label: "The menu", href: "/menu/preview", icon: UtensilsCrossed, permission: "view_menu", orPermission: "place_orders", hideWithPermission: "edit_menu" },
       { label: "Events", href: "/events", icon: CalendarDays, permission: "manage_promotions" },
       { label: "Media", href: "/media", icon: Images, permission: "manage_media" },
       { label: "Branches", href: "/branches", icon: Building2, permission: "manage_tenant" },
@@ -68,7 +70,7 @@ export const NAV_GROUPS: NavGroup[] = [
       // Placeholder permission — QR codes attach to tables, so this rides
       // on the same permission until it has its own.
       { label: "QR Codes", href: "/qr", icon: QrCode, permission: "manage_tables" },
-      { label: "Orders", href: "/orders", icon: ReceiptText, permission: "view_orders" },
+      { label: "Orders", href: "/orders", icon: ReceiptText, permission: "view_orders", orPermission: "view_own_orders" },
       { label: "Reservations", href: "/reservations", icon: CalendarCheck, permission: "manage_reservations" },
       { label: "Kitchen", href: "/kitchen", icon: ChefHat, permission: "access_kitchen" },
       { label: "Bar", href: "/bar", icon: Martini, permission: "access_bar" },
@@ -91,7 +93,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { label: "Reports", href: "/reports", icon: ChartColumn, permission: "access_reports" },
       { label: "Insights", href: "/insights", icon: Lightbulb, permission: "access_reports" },
-      { label: "Settings", href: "/settings", icon: Settings, permission: "manage_tenant" },
+      { label: "Settings", href: "/settings", icon: Settings, permission: "manage_tenant", branchPermission: "manage_settings" },
     ],
   },
 ];

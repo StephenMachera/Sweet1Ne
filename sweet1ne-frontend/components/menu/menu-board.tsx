@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { CoursePictureDialog } from "./course-picture-dialog";
 import { resolveStation, type MainCategory, type MenuItem, type SubCategory } from "./menu-browser";
+import { dishLetter } from "@/lib/dish-letter";
 
 /** The menu board — one chapter per course (main category), each with its
  *  own medal picture and a list of dishes with circular thumbnails.
@@ -78,7 +79,7 @@ export function MenuBoard({
                 {item.picture ? (
                   <img src={item.picture} alt="" />
                 ) : (
-                  <span className="admin-menu-gap" />
+                  <span className="admin-menu-gap">{dishLetter(item.title)}</span>
                 )}
                 <div>
                   <h3>{item.title}</h3>

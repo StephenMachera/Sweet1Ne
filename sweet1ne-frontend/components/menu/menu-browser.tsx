@@ -60,7 +60,7 @@ export function resolveStation(
 
 const gbp = new Intl.NumberFormat("en-GB", { style: "currency", currency: "GBP" });
 
-const hairline = "border-[rgba(229,226,225,0.08)]";
+const hairline = "border-[rgba(var(--ivory-rgb,229,226,225),0.08)]";
 
 export function MenuBrowser({
   mode,
@@ -172,10 +172,10 @@ export function MenuBrowser({
   if (loading) {
     return (
       <div className="space-y-6" aria-busy="true">
-        <div className="h-8 w-2/3 animate-pulse bg-white/5" />
+        <div className="h-8 w-2/3 animate-pulse bg-[rgba(var(--tint-rgb,255,255,255),0.05)]" />
         {[0, 1, 2, 3, 4].map((i) => (
           <div key={i} className="space-y-2">
-            <div className="h-5 w-1/2 animate-pulse bg-white/5" />
+            <div className="h-5 w-1/2 animate-pulse bg-[rgba(var(--tint-rgb,255,255,255),0.05)]" />
             <div className="h-3 w-4/5 animate-pulse bg-white/[0.03]" />
           </div>
         ))}
@@ -353,7 +353,7 @@ export function MenuBrowser({
                           <button
                             type="button"
                             onClick={() => change(item.id, 1)}
-                            className="border border-[var(--gold)] px-5 py-1.5 text-[0.68rem] font-semibold uppercase tracking-[0.18em] text-[var(--gold)] transition-colors hover:bg-[var(--gold)] hover:text-[#0e0e0e]"
+                            className="border border-[var(--gold)] px-5 py-1.5 text-[0.68rem] font-semibold uppercase tracking-[0.18em] text-[var(--gold)] transition-colors hover:bg-[var(--gold)] hover:text-[var(--on-gold,#0e0e0e)]"
                           >
                             Add
                           </button>
@@ -394,7 +394,7 @@ export function MenuBrowser({
               type="button"
               onClick={submit}
               disabled={submitting}
-              className="bg-[var(--gold)] px-6 py-2.5 text-[0.7rem] font-semibold uppercase tracking-[0.18em] text-[#0e0e0e] transition-opacity hover:opacity-90 disabled:opacity-60"
+              className="bg-[var(--gold)] px-6 py-2.5 text-[0.7rem] font-semibold uppercase tracking-[0.18em] text-[var(--on-gold,#0e0e0e)] transition-opacity hover:opacity-90 disabled:opacity-60"
             >
               {submitting ? "Sending…" : submitLabel}
             </button>
@@ -419,7 +419,7 @@ export function MenuBrowser({
                       type="button"
                       onClick={() => change(id, -1)}
                       aria-label="Remove one"
-                      className="grid h-6 w-6 place-items-center text-[var(--gold)] hover:bg-white/5"
+                      className="grid h-6 w-6 place-items-center text-[var(--gold)] hover:bg-[rgba(var(--tint-rgb,255,255,255),0.05)]"
                     >
                       <Minus size={13} />
                     </button>
@@ -428,7 +428,7 @@ export function MenuBrowser({
                       type="button"
                       onClick={() => change(id, 1)}
                       aria-label="Add one"
-                      className="grid h-6 w-6 place-items-center text-[var(--gold)] hover:bg-white/5"
+                      className="grid h-6 w-6 place-items-center text-[var(--gold)] hover:bg-[rgba(var(--tint-rgb,255,255,255),0.05)]"
                     >
                       <Plus size={13} />
                     </button>

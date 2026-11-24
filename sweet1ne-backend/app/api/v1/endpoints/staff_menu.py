@@ -13,6 +13,7 @@ from app.models.main_menu_category import MainCategory
 from app.models.sub_menu_category import SubCategory
 from app.models.menu_item import MenuItem
 from app.models.branch import Branch
+from app.models.table import Table
 
 # Import the Pydantic Schemas
 from app.schemas.main_menu_category import MainCategoryIn, MainCategoryOut, MainCategoryUpdate
@@ -109,7 +110,7 @@ def list_main_categories(
     branch_id: uuid.UUID | None = None,
     shared_only: bool = False,
     include_inactive: bool = False,
-    staff: CurrentStaff = Depends(require_permission("view_menu")),
+    staff: CurrentStaff = Depends(require_permission("view_menu", "place_orders")),
     db: Session = Depends(get_db),
 ):
     statement = select(MainCategory).order_by(MainCategory.sort_order)
@@ -131,7 +132,7 @@ def list_sub_categories(
     branch_id: uuid.UUID | None = None,
     shared_only: bool = False,
     include_inactive: bool = False,
-    staff: CurrentStaff = Depends(require_permission("view_menu")),
+    staff: CurrentStaff = Depends(require_permission("view_menu", "place_orders")),
     db: Session = Depends(get_db),
 ):
     statement = select(SubCategory).join(
@@ -165,7 +166,7 @@ def list_menu_items(
     min_price: float | None = None,
     max_price: float | None = None,
     dietary_tag: str | None = None,
-    staff: CurrentStaff = Depends(require_permission("view_menu")),
+    staff: CurrentStaff = Depends(require_permission("view_menu", "place_orders")),
     db: Session = Depends(get_db),
 ):
     statement = (
@@ -403,3 +404,42 @@ def purge_menu_item(
             status_code=409,
             detail="This item has real orders against it — it can only be turned off, not removed.",
         )
+
+
+@router.get("/phone-preview")
+def phone_preview(
+    branch_id: uuid.UUID | None = None,
+    staff: CurrentStaff = Depends(require_permission("view_menu", "edit_menu", "place_orders")),
+    db: Session = Depends(get_db),
+):
+    """What the menu page needs to show the real table phone: the branch's slug
+    and the QR token of one of its active tables. Anyone who can see the menu can
+    ask — the token is only used to open the same page a guest scanning that
+    table's code would get."""
+    if staff.branch_id is not None:
+        target = uuid.UUID(staff.branch_id)
+    elif branch_id is not None:
+        target = branch_id
+    else:
+        raise HTTPException(status_code=400, detail="Choose a branch.")
+
+    branch = db.get(Branch, target)
+    if branch is None or str(branch.tenant_id) != staff.tenant_id:
+        raise HTTPException(status_code=404, detail="Branch not found")
+
+    table = db.execute(
+        select(Table)
+        .where(Table.branch_id == branch.id, Table.is_active.is_(True))
+        .order_by(Table.number)
+        .limit(1)
+    ).scalar_one_or_none()
+    if table is None:
+        raise HTTPException(status_code=404, detail="This branch has no active table to preview the phone with.")
+
+    return {
+        "branch_id": str(branch.id),
+        "branch_name": branch.name,
+        "branch_slug": branch.slug,
+        "table_number": table.number,
+        "qr_token": str(table.qr_token),
+    }

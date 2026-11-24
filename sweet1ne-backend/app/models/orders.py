@@ -55,6 +55,8 @@ class Order(Base):
         nullable=False,
     )
     special_request: Mapped[str | None] = mapped_column(String)
+    # Only asked for when the company turns on "Ask customers for a name".
+    customer_name: Mapped[str | None] = mapped_column(String(80))
     # Seen by staff yet — same inbox-style concept as Reservation.is_read,
     # independent of status; it just drives the sidebar's "new orders"
     # badge, not the kitchen/fulfilment workflow.

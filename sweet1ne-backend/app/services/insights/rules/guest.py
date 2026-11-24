@@ -461,7 +461,7 @@ def table_underused(ctx: Context) -> list[Card]:
         # those are the whole point, and they never appear in guest_sessions.
         table_rows = ctx.db.execute(
             select(Table.id, Table.number)
-            .where(Table.branch_id == branch_id)
+            .where(Table.branch_id == branch_id, Table.number > 0)
         ).all()
         if len(table_rows) < min_tables:
             continue

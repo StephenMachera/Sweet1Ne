@@ -2,6 +2,8 @@
 
 import { useMemo, useState } from "react";
 import { apiFetch } from "@/lib/api";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { RefreshCw, RotateCcw, Save } from "lucide-react";
 import { Body, useJson } from "@/components/reports/report-kit";
 
 type Setting = {
@@ -62,6 +64,7 @@ function Form({
   const [edits, setEdits] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const [askReset, setAskReset] = useState(false);
 
   const changedFromDefault = data.settings.filter((s) => s.is_changed).length;
 
@@ -103,7 +106,7 @@ function Form({
   }
 
   async function reset(key?: string) {
-    if (!key && !window.confirm("Put every number back to its default?")) return;
+    setAskReset(false);
     setSaving(true);
     setMessage(null);
     try {
@@ -120,13 +123,22 @@ function Form({
 
   return (
     <>
-      <div className="in-bar">
-        <div className="in-bar-actions">
-          <button type="button" className="in-btn" onClick={() => reset()} disabled={saving || changedFromDefault === 0}>
-            Put everything back to default
+      <div className="ix-savebar">
+        <div>
+          <strong>
+            {changedFromDefault} of {data.settings.length} changed from the default
+          </strong>
+          <p>New numbers apply the next time the insights are worked out, overnight. Nothing on the Insights tab changes until then.</p>
+        </div>
+        <div className="ix-savebar-acts">
+          <button type="button" className="admin-edit" onClick={onWorkOut} disabled={working}>
+            <RefreshCw size={14} className={working ? "animate-spin" : ""} /> {working ? "Working…" : "Work them out now"}
           </button>
-          <button type="button" className="in-btn is-primary" onClick={save} disabled={saving || dirty.length === 0}>
-            {saving ? "Saving…" : dirty.length ? `Save ${dirty.length} ${dirty.length === 1 ? "change" : "changes"}` : "Save changes"}
+          <button type="button" className="admin-edit" onClick={() => setAskReset(true)} disabled={saving || changedFromDefault === 0}>
+            <RotateCcw size={14} /> Defaults
+          </button>
+          <button type="button" className="admin-book" onClick={save} disabled={saving || dirty.length === 0}>
+            <Save size={14} /> {saving ? "Saving…" : dirty.length ? `Save ${dirty.length} ${dirty.length === 1 ? "change" : "changes"}` : "Save changes"}
           </button>
         </div>
       </div>
@@ -137,26 +149,23 @@ function Form({
         </p>
       )}
 
-      <div className="in-strip">
-        <div>
-          <strong>
-            {changedFromDefault} of {data.settings.length} changed from the default
-          </strong>
-          <p>
-            New numbers apply the next time the insights are worked out, which is overnight. Nothing on the Insights tab
-            changes until then.
-          </p>
-        </div>
-        <button type="button" className="in-btn" onClick={onWorkOut} disabled={working}>
-          {working ? "Working…" : "Work them out now"}
-        </button>
-      </div>
+      <ConfirmDialog
+        open={askReset}
+        title="Put every number back to its default?"
+        confirmLabel="Reset all"
+        onConfirm={() => reset()}
+        onCancel={() => setAskReset(false)}
+      >
+        All {changedFromDefault} changed numbers return to their defaults the next time insights are worked out.
+      </ConfirmDialog>
 
       {data.groups.map((g) => (
-        <section key={g} className="in-section" aria-label={g}>
-          <h2 className="rg-h2">{g}</h2>
-          <p className="in-sub">{BLURB[g]}</p>
-          <div className="in-settings">
+        <section key={g} className="rp-section" aria-label={g}>
+          <header>
+            <h2>{g}</h2>
+            <p>{BLURB[g]}</p>
+          </header>
+          <div className="ix-settings">
             {data.settings
               .filter((s) => s.group === g)
               .map((s) => {
@@ -165,7 +174,7 @@ function Form({
                 const bad = outOfRange(s);
                 const changed = s.is_changed || (raw !== undefined && raw !== "" && Number(raw) !== s.default);
                 return (
-                  <div key={s.key} className="in-setting">
+                  <div key={s.key} className="ix-setting">
                     <div className="in-setting-text">
                       <label htmlFor={`s-${s.key}`}>{s.label}</label>
                       <p>{s.help}</p>
@@ -202,9 +211,11 @@ function Form({
         </section>
       ))}
 
-      <section className="in-section" aria-labelledby="in-limits">
-        <h2 id="in-limits" className="rg-h2">Worth knowing</h2>
-        <article className="in-card">
+      <section className="rp-section" aria-labelledby="in-limits">
+        <header>
+          <h2 id="in-limits">Worth knowing</h2>
+        </header>
+        <article className="ix-know">
           <div>
             <h3>Lower thresholds mean more cards and less certainty</h3>
             <p className="in-detail">

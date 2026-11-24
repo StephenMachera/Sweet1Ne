@@ -7,6 +7,7 @@
  */
 
 import { use, useEffect, useMemo, useRef, useState } from "react";
+import { ScrollRow } from "@/components/ui/scroll-row";
 import { useSearchParams } from "next/navigation";
 import { trackQrEvent } from "@/lib/track";
 import {
@@ -89,6 +90,7 @@ type Order = {
   status: string;
   seat_number: number | null;
   special_request: string | null;
+  customer_name?: string | null;
   total_amount: number;
   created_at: string;
   order_items: OrderItem[];
@@ -170,6 +172,7 @@ export default function GuestOrderPage({
   const [sheetStep, setSheetStep] = useState<Step | null>(null);
   const [seatNumber, setSeatNumber] = useState("");
   const [specialRequest, setSpecialRequest] = useState("");
+  const [customerName, setCustomerName] = useState("");
   const [manualCode, setManualCode] = useState("");
 
   const [order, setOrder] = useState<Order | null>(null);
@@ -394,6 +397,7 @@ export default function GuestOrderPage({
                 qr_token: qrToken,
                 seat_number: seatNumber ? Number(seatNumber) : null,
                 special_request: specialRequest || null,
+                customer_name: context?.ask_for_name ? customerName.trim() || null : null,
                 items: lines,
                 promo_code: manualCode.trim() || codePromo?.code || null,
                 guest_id: getGuestId(),
@@ -691,7 +695,7 @@ export default function GuestOrderPage({
                           gallery.length > 0 ? "cursor-pointer" : "cursor-default"
                         }`}
                       >
-                        <ItemThumb gallery={gallery} />
+                        <ItemThumb gallery={gallery} title={item.title} />
 
                         {discounted && (
                           <span className="absolute bottom-1.5 left-1/2 -translate-x-1/2 rounded-full bg-guest-accent px-2 py-0.5 text-[10px] font-semibold text-guest-accent-text">
@@ -865,10 +869,10 @@ export default function GuestOrderPage({
             )}
           </aside>
         </div>
-        {context?.allergen_notice && (
+        {(context?.allergen_notice || context?.food_hygiene_rating != null) && (
           <div className="mt-8 rounded-xl border border-guest-border bg-guest-elevated px-4 py-3">
-            <p className="text-sm text-guest-muted">{context.allergen_notice}</p>
-            {context.food_hygiene_rating != null && (
+            {context?.allergen_notice && <p className="text-sm text-guest-muted">{context.allergen_notice}</p>}
+            {context?.food_hygiene_rating != null && (
               <p className="mt-2 text-xs text-guest-muted">
                 Food hygiene rating: {context.food_hygiene_rating} out of 5
               </p>
@@ -939,6 +943,26 @@ export default function GuestOrderPage({
                 <p className="text-sm text-guest-muted">
                   Both of these are optional — skip straight ahead if there&apos;s nothing to add.
                 </p>
+
+                {context?.ask_for_name && (
+                  <div className="space-y-1.5">
+                    <label htmlFor="guest-name" className="flex items-center gap-2 text-sm">
+                      Your name
+                      <span className="rounded-full bg-guest-elevated px-2 py-0.5 text-[11px] text-guest-muted">
+                        Optional
+                      </span>
+                    </label>
+                    <input
+                      id="guest-name"
+                      value={customerName}
+                      maxLength={80}
+                      onChange={(e) => setCustomerName(e.target.value)}
+                      placeholder="So we can call it out"
+                      autoComplete="given-name"
+                      className="h-12 w-full rounded-xl border border-guest-border bg-guest-bg px-4 text-base outline-none placeholder:text-guest-muted focus:border-guest-accent"
+                    />
+                  </div>
+                )}
 
                 <div className="space-y-1.5">
                   <label htmlFor="seat" className="flex items-center gap-2 text-sm">
@@ -1140,78 +1164,7 @@ export default function GuestOrderPage({
 /** The item row's own thumbnail — cycles through every photo on its own,
    same pace as the full-screen DishCarousel below, so a dish with several
    pictures shows them all without the guest needing to tap it open first. */
-/* A row of tabs that scrolls sideways. A phone swipes it, but with a mouse
-   (the dashboard's phone preview, or a desktop browser) a hidden-scrollbar
-   row can't be moved at all — so the wheel scrolls it sideways while it has
-   room to move, and it can be dragged. At either end the wheel falls through
-   to the page, so it never traps the scroll. */
-function ScrollRow({ className, children }: { className: string; children: React.ReactNode }) {
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-
-    function onWheel(e: WheelEvent) {
-      if (!el || el.scrollWidth <= el.clientWidth) return;
-      const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
-      const next = Math.max(0, Math.min(el.scrollLeft + delta, el.scrollWidth - el.clientWidth));
-      if (next === el.scrollLeft) return;
-      el.scrollLeft = next;
-      e.preventDefault();
-    }
-
-    let startX = 0;
-    let startLeft = 0;
-    let dragging = false;
-    let moved = false;
-    function onDown(e: PointerEvent) {
-      if (e.pointerType !== "mouse" || e.button !== 0 || !el) return;
-      dragging = true;
-      moved = false;
-      startX = e.clientX;
-      startLeft = el.scrollLeft;
-    }
-    function onMove(e: PointerEvent) {
-      if (!dragging || !el) return;
-      const dx = e.clientX - startX;
-      if (Math.abs(dx) > 5) moved = true;
-      if (moved) el.scrollLeft = startLeft - dx;
-    }
-    function onUp() {
-      dragging = false;
-    }
-    // A drag must not also count as a tap on the tab it ended over.
-    function onClick(e: MouseEvent) {
-      if (moved) {
-        e.stopPropagation();
-        e.preventDefault();
-        moved = false;
-      }
-    }
-
-    el.addEventListener("wheel", onWheel, { passive: false });
-    el.addEventListener("pointerdown", onDown);
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
-    el.addEventListener("click", onClick, true);
-    return () => {
-      el.removeEventListener("wheel", onWheel);
-      el.removeEventListener("pointerdown", onDown);
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-      el.removeEventListener("click", onClick, true);
-    };
-  }, []);
-
-  return (
-    <div ref={ref} className={className}>
-      {children}
-    </div>
-  );
-}
-
-function ItemThumb({ gallery }: { gallery: string[] }) {
+function ItemThumb({ gallery, title }: { gallery: string[]; title: string }) {
   const [index, setIndex] = useState(0);
 
   useEffect(() => {
@@ -1223,7 +1176,15 @@ function ItemThumb({ gallery }: { gallery: string[] }) {
   }, [gallery]);
 
   const src = gallery[Math.min(index, gallery.length - 1)];
-  if (!src) return null;
+  // No photo yet: the dish's first letter fills the circle instead of leaving it empty.
+  if (!src) {
+    const letter = (title.match(/[A-Za-z0-9]/)?.[0] ?? "•").toUpperCase();
+    return (
+      <span className="grid h-full w-full place-items-center font-display text-4xl text-guest-accent">
+        {letter}
+      </span>
+    );
+  }
 
   // Fills the round frame; the photo just changes, no counter on it.
   return <img src={src} alt="" className="h-full w-full object-cover" />;

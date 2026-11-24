@@ -235,7 +235,7 @@ function BranchEventForm({ event, branches, onSaved, onCancel }: BranchProps) {
             placeholder="e.g. Sax & Mood Brunch"
             value={title}
             onChange={(e) => changeTitle(e.target.value)}
-            className="border-[var(--gold-line)] bg-[#050505] text-[var(--ivory)]"
+            className="border-[var(--gold-line)] bg-[var(--bg,#050505)] text-[var(--ivory)]"
           />
         </div>
 
@@ -251,7 +251,7 @@ function BranchEventForm({ event, branches, onSaved, onCancel }: BranchProps) {
                 setSlugTouched(true);
                 setSlug(slugify(e.target.value));
               }}
-              className="font-mono border-[var(--gold-line)] bg-[#050505] text-[var(--ivory)]"
+              className="font-mono border-[var(--gold-line)] bg-[var(--bg,#050505)] text-[var(--ivory)]"
             />
           </div>
         </div>
@@ -263,7 +263,7 @@ function BranchEventForm({ event, branches, onSaved, onCancel }: BranchProps) {
             placeholder="One line — shown under the title"
             value={tagline}
             onChange={(e) => setTagline(e.target.value)}
-            className="border-[var(--gold-line)] bg-[#050505] text-[var(--ivory)]"
+            className="border-[var(--gold-line)] bg-[var(--bg,#050505)] text-[var(--ivory)]"
           />
         </div>
 
@@ -275,7 +275,7 @@ function BranchEventForm({ event, branches, onSaved, onCancel }: BranchProps) {
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             placeholder="The full details. Leave a blank line between paragraphs."
-            className="w-full rounded-lg border border-[var(--gold-line)] bg-[#050505] text-[var(--ivory)] px-3 py-2.5 text-sm"
+            className="w-full rounded-lg border border-[var(--gold-line)] bg-[var(--bg,#050505)] text-[var(--ivory)] px-3 py-2.5 text-sm"
           />
         </div>
 
@@ -289,7 +289,7 @@ function BranchEventForm({ event, branches, onSaved, onCancel }: BranchProps) {
               value={startsAt}
               onChange={(e) => setStartsAt(e.target.value)}
               onClick={(e) => e.currentTarget.showPicker?.()}
-              className="border-[var(--gold-line)] bg-[#050505] text-[var(--ivory)]"
+              className="border-[var(--gold-line)] bg-[var(--bg,#050505)] text-[var(--ivory)]"
             />
           </div>
           <div className="space-y-1">
@@ -300,7 +300,7 @@ function BranchEventForm({ event, branches, onSaved, onCancel }: BranchProps) {
               value={endsAt}
               onChange={(e) => setEndsAt(e.target.value)}
               onClick={(e) => e.currentTarget.showPicker?.()}
-              className="border-[var(--gold-line)] bg-[#050505] text-[var(--ivory)]"
+              className="border-[var(--gold-line)] bg-[var(--bg,#050505)] text-[var(--ivory)]"
             />
             <p className="text-xs text-[var(--ivory-dim)]">Optional.</p>
           </div>
@@ -313,7 +313,7 @@ function BranchEventForm({ event, branches, onSaved, onCancel }: BranchProps) {
             placeholder="e.g. £25 per person, Free entry, Booking required"
             value={priceNote}
             onChange={(e) => setPriceNote(e.target.value)}
-            className="border-[var(--gold-line)] bg-[#050505] text-[var(--ivory)]"
+            className="border-[var(--gold-line)] bg-[var(--bg,#050505)] text-[var(--ivory)]"
           />
         </div>
 
@@ -324,7 +324,7 @@ function BranchEventForm({ event, branches, onSaved, onCancel }: BranchProps) {
               id="e-branch"
               value={branchId}
               onChange={(e) => setBranchId(e.target.value)}
-              className="h-10 w-full rounded-lg border border-[var(--gold-line)] bg-[#050505] text-[var(--ivory)] px-3 text-sm"
+              className="h-10 w-full rounded-lg border border-[var(--gold-line)] bg-[var(--bg,#050505)] text-[var(--ivory)] px-3 text-sm"
             >
               <option value="">Both branches</option>
               {branches.map((b) => (
@@ -356,7 +356,7 @@ function BranchEventForm({ event, branches, onSaved, onCancel }: BranchProps) {
           <Button
             type="submit"
             disabled={saving || uploading}
-            className="bg-[var(--gold)] text-[#0e0e0e] hover:bg-[#ead7a2]"
+            className="bg-[var(--gold)] text-[var(--on-gold,#0e0e0e)] hover:bg-[#ead7a2]"
           >
             {saving ? "Saving…" : event ? "Save changes" : "Create event"}
           </Button>
@@ -364,7 +364,7 @@ function BranchEventForm({ event, branches, onSaved, onCancel }: BranchProps) {
             type="button"
             variant="ghost"
             onClick={onCancel}
-            className="text-[var(--ivory-dim)] hover:bg-white/5 hover:text-[var(--ivory)]"
+            className="text-[var(--ivory-dim)] hover:bg-[rgba(var(--tint-rgb,255,255,255),0.05)] hover:text-[var(--ivory)]"
           >
             Cancel
           </Button>

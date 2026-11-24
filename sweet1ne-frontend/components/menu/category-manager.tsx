@@ -5,6 +5,7 @@ import { Check, Pencil, Plus, Trash2, X } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { slugify } from "@/lib/utils";
 import { CoursePictureDialog } from "./course-picture-dialog";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import type { MainCategory, SubCategory } from "./menu-browser";
 
 const STATIONS = [
@@ -40,6 +41,7 @@ export function CategoryManager({
   const [draftStation, setDraftStation] = useState("kitchen");
   const [draftParent, setDraftParent] = useState("");
   const [pictureFor, setPictureFor] = useState<MainCategory | null>(null);
+  const [removing, setRemoving] = useState<{ id: string; name: string } | null>(null);
 
   // tone is kept on the prop for every caller — branch and admin now share
   // the one .admin-sheet look, so it's no longer read here.
@@ -113,6 +115,7 @@ export function CategoryManager({
   }
 
   async function remove(id: string) {
+    setRemoving(null);
     setError(null);
     try {
       await apiFetch(`${path}/${id}`, { method: "DELETE" });
@@ -131,7 +134,7 @@ export function CategoryManager({
       )}
 
       {/* Create */}
-      <form onSubmit={create} className="admin-tools">
+      <form onSubmit={create} className="admin-tools cm-create">
         {!isMain && (
           <select value={parentId} onChange={(e) => setParentId(e.target.value)}>
             <option value="">Main category…</option>
@@ -165,7 +168,7 @@ export function CategoryManager({
       </form>
 
       {/* List */}
-      <div className="admin-data-panel">
+      <div className="admin-data-panel pm-table">
         {rows.length === 0 ? (
           <p className="px-5 py-12 text-center text-sm text-[var(--ivory-dim)]">Nothing here yet.</p>
         ) : (
@@ -264,7 +267,7 @@ export function CategoryManager({
                       </button>
                     </td>
                     <td>
-                      <button onClick={() => remove(row.id)} aria-label="Remove" className="admin-edit">
+                      <button onClick={() => setRemoving({ id: row.id, name: row.name })} aria-label="Remove" className="admin-edit">
                         <Trash2 size={15} />
                       </button>
                     </td>
@@ -275,6 +278,18 @@ export function CategoryManager({
           </table>
         )}
       </div>
+
+      <ConfirmDialog
+        open={removing !== null}
+        title={`Remove ${removing?.name ?? "this"}?`}
+        confirmLabel="Remove"
+        onConfirm={() => removing && remove(removing.id)}
+        onCancel={() => setRemoving(null)}
+      >
+        {isMain
+          ? "Dishes under this main category may stop showing on the menu. If it still has dishes the system will refuse."
+          : "Dishes under this subcategory may stop showing on the menu. If it still has dishes the system will refuse."}
+      </ConfirmDialog>
 
       {isMain && (
         <CoursePictureDialog

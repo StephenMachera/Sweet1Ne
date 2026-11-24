@@ -1,15 +1,20 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
+import { Ban, Banknote, Receipt, Repeat, ScanLine, ShoppingBag } from "lucide-react";
 import {
   BarChart,
   Body,
   BLUE,
   Empty,
   GOLD,
+  JumpNav,
+  Kpi,
   Panel,
-  RANGES,
+  PREV,
+  Section,
   Table,
+  deltaOf,
   kpiNote,
   useJson,
 } from "./report-kit";
@@ -62,13 +67,6 @@ const money = (n: number) => gbp0.format(n);
 const money2 = (n: number | null) => (n === null ? "—" : gbp2.format(n));
 const percent = (share: number | null) => (share === null ? "—" : `${Math.round(share * 100)}%`);
 
-function change(now: number, before: number, days: number): string {
-  if (before === 0) return now > 0 ? "New this period" : "No change";
-  const pct = Math.round(((now - before) / before) * 100);
-  if (pct === 0) return `Level with the previous ${days} days`;
-  return `${pct > 0 ? "Up" : "Down"} ${Math.abs(pct)}% on the previous ${days} days`;
-}
-
 function dayLabel(iso: string): string {
   return new Date(`${iso}T00:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 }
@@ -93,9 +91,7 @@ function compactMoney(n: number): string {
   return n >= 1000 ? `£${(n / 1000).toFixed(1)}k` : `£${Math.round(n)}`;
 }
 
-export function RevenueReport({ branchId = "" }: { branchId?: string }) {
-  const [days, setDays] = useState(30);
-
+export function RevenueReport({ branchId = "", days }: { branchId?: string; days: number }) {
   const q = `days=${days}${branchId ? `&branch_id=${branchId}` : ""}`;
   const summary = useJson<Summary>(`/reports/revenue/summary?${q}`);
   const trend = useJson<Trend>(`/reports/revenue/trend?${q}`);
@@ -109,7 +105,7 @@ export function RevenueReport({ branchId = "" }: { branchId?: string }) {
   const tables = useJson<Tables>(`/reports/revenue/tables?${q}&limit=8`);
   const staff = useJson<StaffSales>(`/reports/revenue/staff?${q}`);
 
-  const s = summary.data;
+  const s_ = summary.data;
   const heatMax = Math.max(
     0,
     ...(heatmap.data?.rows.flatMap((r) => [...r.cells, r.other]) ?? [])
@@ -117,63 +113,71 @@ export function RevenueReport({ branchId = "" }: { branchId?: string }) {
 
   return (
     <>
-      <div className="rg-controls" role="group" aria-label="Period">
-        {RANGES.map((r) => (
-          <button
-            key={r.days}
-            type="button"
-            className={days === r.days ? "is-on" : undefined}
-            onClick={() => setDays(r.days)}
-          >
-            Last {r.label}
-          </button>
-        ))}
-      </div>
+      <JumpNav
+        items={[
+          { id: "rv-trend", label: "Day by day" },
+          { id: "rv-menu", label: "The menu" },
+          { id: "rv-who", label: "Who orders" },
+          { id: "rv-places", label: "Tables & staff" },
+        ]}
+      />
 
       <p className="rg-note">
         Cancelled orders are left out of every revenue figure on this tab. Figures that depend on QR
         visits fill in as guests scan, browse and order from the QR menu.
       </p>
 
-      <section className="rg-kpis" aria-label="Totals">
-        <article className="admin-card">
-          <h2>Revenue</h2>
-          <p className="admin-stat">{s ? money(s.revenue) : "—"}</p>
-          <p>{kpiNote(summary, (d) => change(d.revenue, d.previous_revenue, days))}</p>
-        </article>
-        <article className="admin-card">
-          <h2>Orders</h2>
-          <p className="admin-stat">{s ? s.orders.toLocaleString("en-GB") : "—"}</p>
-          <p>{kpiNote(summary, (d) => change(d.orders, d.previous_orders, days))}</p>
-        </article>
-        <article className="admin-card">
-          <h2>Average order</h2>
-          <p className="admin-stat">{money2(s?.average_order_value ?? null)}</p>
-          <p>
-            {kpiNote(summary, (d) =>
-              d.average_order_value !== null && d.previous_average_order_value !== null
-                ? change(d.average_order_value, d.previous_average_order_value, days)
-                : "No previous period to compare"
-            )}
-          </p>
-        </article>
-        <article className="admin-card">
-          <h2>Revenue per QR visit</h2>
-          <p className="admin-stat">{money2(s?.revenue_per_qr_visit ?? null)}</p>
-          <p>{kpiNote(summary, (d) => (d.qr_visits ? `${d.qr_visits.toLocaleString("en-GB")} visits` : "No QR visits yet"))}</p>
-        </article>
-        <article className="admin-card">
-          <h2>Returning guests</h2>
-          <p className="admin-stat">{percent(s?.returning_guest_share ?? null)}</p>
-          <p>{kpiNote(summary, () => "Of QR visit revenue")}</p>
-        </article>
-        <article className="admin-card">
-          <h2>Cancelled orders</h2>
-          <p className="admin-stat">{s ? s.cancelled_orders.toLocaleString("en-GB") : "—"}</p>
-          <p>{kpiNote(summary, (d) => `${money(d.cancelled_value)} not counted above`)}</p>
-        </article>
+      <section className="rp-kpis" aria-label="Totals">
+        <Kpi
+          label="Revenue"
+          icon={Banknote}
+          value={s_ ? money(s_.revenue) : "—"}
+          change={s_ ? deltaOf(s_.revenue, s_.previous_revenue) : undefined}
+          note={kpiNote(summary, () => `on the previous ${days} days`)}
+        />
+        <Kpi
+          label="Orders"
+          icon={ShoppingBag}
+          value={s_ ? s_.orders.toLocaleString("en-GB") : "—"}
+          change={s_ ? deltaOf(s_.orders, s_.previous_orders) : undefined}
+          note={kpiNote(summary, () => `on the previous ${days} days`)}
+        />
+        <Kpi
+          label="Average order"
+          icon={Receipt}
+          value={money2(s_?.average_order_value ?? null)}
+          change={
+            s_ && s_.average_order_value !== null && s_.previous_average_order_value !== null
+              ? deltaOf(s_.average_order_value, s_.previous_average_order_value)
+              : undefined
+          }
+          note={kpiNote(summary, (d) =>
+            d.average_order_value !== null && d.previous_average_order_value !== null
+              ? `on the previous ${days} days`
+              : "No previous period to compare",
+          )}
+        />
+        <Kpi
+          label="Revenue per QR visit"
+          icon={ScanLine}
+          value={money2(s_?.revenue_per_qr_visit ?? null)}
+          note={kpiNote(summary, (d) => (d.qr_visits ? `${d.qr_visits.toLocaleString("en-GB")} visits` : "No QR visits yet"))}
+        />
+        <Kpi
+          label="Returning guests"
+          icon={Repeat}
+          value={percent(s_?.returning_guest_share ?? null)}
+          note={kpiNote(summary, () => "Of QR visit revenue")}
+        />
+        <Kpi
+          label="Cancelled orders"
+          icon={Ban}
+          value={s_ ? s_.cancelled_orders.toLocaleString("en-GB") : "—"}
+          note={kpiNote(summary, (d) => `${money(d.cancelled_value)} not counted above`)}
+        />
       </section>
 
+      <Section id="rv-trend" title="Day by day" dek="How the money moves across the period, and when it comes in.">
       <div className="rg-row">
         <Panel
           wide
@@ -197,7 +201,7 @@ export function RevenueReport({ branchId = "" }: { branchId?: string }) {
                     This period (front bar)
                   </span>
                   <span>
-                    <i style={{ background: "rgba(229,226,225,0.4)" }} />
+                    <i style={{ background: PREV }} />
                     Previous {days} days (behind)
                   </span>
                 </div>
@@ -209,7 +213,7 @@ export function RevenueReport({ branchId = "" }: { branchId?: string }) {
                   names={["This period", "Previous period"]}
                   labels={d.items.map((i) => dayLabel(i.date))}
                   values={d.items.map((i) => i.revenue)}
-                  compare={{ values: d.items.map((i) => i.previous_revenue), color: "rgba(229,226,225,0.4)" }}
+                  compare={{ values: d.items.map((i) => i.previous_revenue), color: PREV }}
                   label="Bar chart of revenue for each day, with the previous period behind it"
                 />
               </>
@@ -265,6 +269,9 @@ export function RevenueReport({ branchId = "" }: { branchId?: string }) {
         </Panel>
       </div>
 
+      </Section>
+
+      <Section id="rv-menu" title="The menu" dek="What earns, by category and by dish.">
       <div className="rg-row">
         <Panel title="Revenue by category" dek="Where the money comes from on the menu.">
           <Body res={categories} isEmpty={(d) => d.items.length === 0}>
@@ -306,7 +313,9 @@ export function RevenueReport({ branchId = "" }: { branchId?: string }) {
         </Panel>
       </div>
 
-      <h2 className="rg-h2">Who orders, and how</h2>
+      </Section>
+
+      <Section id="rv-who" title="Who orders, and how" dek="Channels, guests and the effect of promotion codes.">
       <div className="rg-row">
         <Panel title="QR menu orders and staff-placed orders" dek="Share of revenue by how the order was placed.">
           <Body res={channels} isEmpty={(d) => d.items.every((c) => c.orders === 0)}>
@@ -393,6 +402,9 @@ export function RevenueReport({ branchId = "" }: { branchId?: string }) {
         </Panel>
       </div>
 
+      </Section>
+
+      <Section id="rv-places" title="Tables and staff" dek="Where the sales happen and who rings them in.">
       <div className="rg-row">
         <Panel title="Revenue by table" dek="The tables that earn most.">
           <Body res={tables} isEmpty={(d) => d.items.length === 0}>
@@ -458,6 +470,7 @@ export function RevenueReport({ branchId = "" }: { branchId?: string }) {
           )}
         </Panel>
       </div>
+      </Section>
     </>
   );
 }
@@ -470,7 +483,7 @@ function HeatRow({ day, cells, max }: { day: string; cells: number[]; max: numbe
         <span
           key={i}
           className="rv-heat-cell"
-          style={{ background: `rgba(201,162,74,${value > 0 ? (0.08 + 0.55 * (value / max)).toFixed(2) : 0.03})` }}
+          style={{ background: `rgba(var(--gold-rgb, 201, 162, 74), ${value > 0 ? (0.1 + 0.6 * (value / max)).toFixed(2) : 0.04})` }}
           title={value > 0 ? `${gbp0.format(value)}` : undefined}
         >
           {compactMoney(value)}

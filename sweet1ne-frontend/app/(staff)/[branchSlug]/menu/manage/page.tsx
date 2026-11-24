@@ -14,6 +14,10 @@ import { MenuPrepDeck } from "@/components/menu/menu-prep-deck";
 import { MenuItemForm, emptyDraft, type MenuItemDraft } from "@/components/menu/menu-item-form";
 import { resolveStation, type MainCategory, type MenuItem, type SubCategory } from "@/components/menu/menu-browser";
 import { AdminLoading } from "@/components/admin/admin-loading";
+import { ScrollRow } from "@/components/ui/scroll-row";
+import { Kpi } from "@/components/reports/report-kit";
+import { Beer, ChefHat, EyeOff, ImageIcon, ImageOff, UtensilsCrossed } from "lucide-react";
+import { dishLetter } from "@/lib/dish-letter";
 
 type MenuJsonPack = {
   mains?: { name: string; prep_station?: string; picture?: string | null }[];
@@ -468,27 +472,60 @@ export default function BranchMenuManagePage({
 
   return (
     <>
-      <h1>Menu</h1>
-      <p className="admin-dek">
-        {on} on · {items.length - on} off · expensive first · same list as the website and the
-        table phone · {branch.name} + shared
-      </p>
+      <header className="od-head">
+        <div>
+          <h1>Menu</h1>
+          <p className="od-sub">
+            <strong>{on} on</strong> · {items.length - on} off · same list as the website and the table phone · {branch.name} + shared
+          </p>
+        </div>
+        {tab === "items" && (
+          <span className="od-head-acts">
+            <details className="admin-fold">
+              <summary>JSON</summary>
+              <div className="admin-fold-box">
+                <button type="button" className="admin-edit" onClick={exportJson}>
+                  Download JSON
+                </button>
+                <button type="button" className="admin-edit" disabled={importing} onClick={() => importFileRef.current?.click()}>
+                  {importing ? "Importing…" : "Import JSON"}
+                </button>
+                <button type="button" className="admin-edit" disabled={importing} onClick={loadMenuPack}>
+                  {importing ? "Loading…" : "Load menu.json"}
+                </button>
+              </div>
+            </details>
+            <Link href="/menu" className="admin-edit" target="_blank">
+              Website
+            </Link>
+            <Link href={`/${branchSlug}/menu/preview`} className="admin-edit">
+              Table phone
+            </Link>
+            <button type="button" className="admin-book" onClick={() => openAdd()}>
+              + Add item
+            </button>
+          </span>
+        )}
+      </header>
 
-      {error && <p className="admin-hold mb-3 text-sm">{error}</p>}
+      {error && <p className="st-error" role="alert">{error}</p>}
 
-      <div className="admin-cats" role="tablist" aria-label="Section">
-        {TABS.map((t) => (
-          <button
-            key={t.key}
-            type="button"
-            role="tab"
-            aria-selected={tab === t.key}
-            className={tab === t.key ? "is-on" : undefined}
-            onClick={() => setTab(t.key)}
-          >
-            {t.label} · {t.count}
-          </button>
-        ))}
+      <div className="ix-bar">
+        <ScrollRow className="od-seg no-scrollbar">
+          {TABS.map((t) => (
+            <button
+              key={t.key}
+              type="button"
+              role="tab"
+              aria-selected={tab === t.key}
+              className={tab === t.key ? "is-on" : undefined}
+              onClick={() => setTab(t.key)}
+            >
+              {t.label} · {t.count}
+            </button>
+          ))}
+        </ScrollRow>
+        
       </div>
 
       {tab === "mains" && (
@@ -500,90 +537,45 @@ export default function BranchMenuManagePage({
 
       {tab === "items" && (
         <>
-          <div className="admin-kpi-strip is-six" aria-label="Summary">
-            <div>
-              <span className="admin-kpi-n">{on}</span>
-              <span className="admin-kpi-l">On menu</span>
-            </div>
-            <div>
-              <span className="admin-kpi-n">{items.length - on}</span>
-              <span className="admin-kpi-l">Off</span>
-            </div>
-            <div>
-              <span className="admin-kpi-n">{kitchenN}</span>
-              <span className="admin-kpi-l">Kitchen</span>
-            </div>
-            <div>
-              <span className="admin-kpi-n">{barN}</span>
-              <span className="admin-kpi-l">Bar</span>
-            </div>
-            <div>
-              <span className="admin-kpi-n">{withPic}</span>
-              <span className="admin-kpi-l">With picture</span>
-            </div>
-            <div>
-              <span className="admin-kpi-n">{needPic}</span>
-              <span className="admin-kpi-l">Need a picture</span>
-            </div>
-          </div>
+          <section className="rp-kpis is-six" aria-label="Summary">
+            <Kpi label="On menu" icon={UtensilsCrossed} value={on} note="Guests can order these" />
+            <Kpi label="Off" icon={EyeOff} value={items.length - on} note="Hidden for now" />
+            <Kpi label="Kitchen" icon={ChefHat} value={kitchenN} note="Made in the kitchen" />
+            <Kpi label="Bar" icon={Beer} value={barN} note="Made at the bar" />
+            <Kpi label="With picture" icon={ImageIcon} value={withPic} />
+            <Kpi label="Need a picture" icon={ImageOff} value={needPic} note="Show a letter for now" muted={needPic === 0} />
+          </section>
 
-          <div className="admin-cats" role="group" aria-label="Menu view">
-            <button type="button" className={view === "list" ? "is-on" : undefined} onClick={() => setView("list")}>
-              List
-            </button>
-            <button type="button" className={view === "deck" ? "is-on" : undefined} onClick={() => setView("deck")}>
-              Preparation Deck
-            </button>
-          </div>
-
-          <div className="admin-tools">
-            <input
-              type="search"
-              placeholder="Search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-            <button type="button" className="admin-book" onClick={() => openAdd()}>
-              Add item
-            </button>
-            <details className="admin-fold">
-              <summary>JSON</summary>
-              <div className="admin-fold-box">
-                <button type="button" className="admin-edit" onClick={exportJson}>
-                  Download JSON
-                </button>
-                <button
-                  type="button"
-                  className="admin-edit"
-                  disabled={importing}
-                  onClick={() => importFileRef.current?.click()}
-                >
-                  {importing ? "Importing…" : "Import JSON"}
-                </button>
-                <button type="button" className="admin-edit" disabled={importing} onClick={loadMenuPack}>
-                  {importing ? "Loading…" : "Load menu.json"}
-                </button>
+          <section className="od-toolbar" aria-label="Find dishes">
+            <div className="od-search">
+              <input type="search" placeholder="Find a dish…" aria-label="Search the menu" value={query} onChange={(e) => setQuery(e.target.value)} />
+            </div>
+            <div className="od-filters">
+              <div className="od-filter">
+                <span>View</span>
+                <ScrollRow className="od-seg no-scrollbar">
+                  <button type="button" className={view === "list" ? "is-on" : undefined} onClick={() => setView("list")}>
+                    List
+                  </button>
+                  <button type="button" className={view === "deck" ? "is-on" : undefined} onClick={() => setView("deck")}>
+                    Preparation deck
+                  </button>
+                </ScrollRow>
               </div>
-            </details>
-            <input
-              ref={importFileRef}
-              type="file"
-              accept="application/json,.json"
-              hidden
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) importJson(file);
-                e.target.value = "";
-              }}
-            />
-            <Link href="/menu" className="admin-act" target="_blank">
-              Website
-            </Link>
-            <Link href={`/${branchSlug}/menu/preview`} className="admin-act">
-              Table phone
-            </Link>
-          </div>
-          {importError && <p className="admin-hold mb-3 text-sm">{importError}</p>}
+            </div>
+          </section>
+          <input
+            ref={importFileRef}
+            type="file"
+            accept="application/json,.json"
+            hidden
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) importJson(file);
+              e.target.value = "";
+            }}
+          />
+          {importError && <p className="st-error" role="alert">{importError}</p>}
 
           <div className="admin-courses">
             {CATS.map((name) => {
@@ -614,7 +606,7 @@ export default function BranchMenuManagePage({
                   {draft.picture ? (
                     <img src={draft.picture} alt="" />
                   ) : (
-                    <span className="admin-menu-gap" />
+                    <span className="admin-menu-gap">{dishLetter(draft.title)}</span>
                   )}
                   <div>
                     <h3>{draft.title.trim() || "Name sits here."}</h3>
@@ -634,7 +626,7 @@ export default function BranchMenuManagePage({
                   {draft.picture ? (
                     <img src={draft.picture} alt="" />
                   ) : (
-                    <span className="admin-phone-gap" />
+                    <span className="admin-phone-gap">{dishLetter(draft.title)}</span>
                   )}
                   <div>
                     <strong>{draft.title.trim() || "Name sits here."}</strong>

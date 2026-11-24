@@ -26,9 +26,6 @@ export default function BranchInsightsPage({
   }
 
   return (
-    <>
-      <h1>Insights</h1>
-      <InsightsView central={false} />
-    </>
+<InsightsView central={false} />
   );
 }

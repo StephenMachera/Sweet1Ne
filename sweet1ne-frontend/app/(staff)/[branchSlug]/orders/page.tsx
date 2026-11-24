@@ -9,11 +9,16 @@ import { useMe, hasPermission } from "@/lib/use-me";
 import { useCurrentBranch } from "@/lib/use-current-branch";
 import { AdminSoundButton, useAnnouncer } from "@/components/kitchen/announcer";
 import { setBackgroundInterval } from "@/lib/background-interval";
-import { MenuBrowser, type CartLine } from "@/components/menu/menu-browser";
+import type { CartLine } from "@/components/menu/menu-browser";
+import { OrderMenu } from "@/components/menu/order-menu";
+import { PlaceOrderPanel } from "@/components/orders/place-order-panel";
 import { OrderLineEditor } from "@/components/orders/order-line-editor";
-import { OrderSummary } from "@/components/orders/order-summary";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { OrderStats } from "@/components/orders/order-stats";
+import { ScrollRow } from "@/components/ui/scroll-row";
+import { ItemStatus } from "@/components/orders/item-status";
+import { OrderDialog } from "@/components/orders/order-dialog";
 import { AdminLoading } from "@/components/admin/admin-loading";
+import { spokenTable, tableTitle } from "@/lib/table-label";
 
 type OrderItem = {
   id: string;
@@ -23,6 +28,7 @@ type OrderItem = {
   unit_price: number;
   total_price: number;
   created_at?: string;
+  status?: string;
 };
 
 type Order = {
@@ -45,17 +51,6 @@ const AUTO_REFRESH_MS = 3000;
 type Channel = "all" | "collection" | "table";
 
 const gbp = new Intl.NumberFormat("en-GB", { style: "currency", currency: "GBP" });
-
-// Dark, monochrome-plus-gold equivalents of the light STATUS_STYLES — same
-// statuses, same meaning, just matching the rest of the admin theme instead
-// of introducing colors that don't exist there.
-const STATUS_STYLES: Record<string, string> = {
-  pending: "border border-[var(--gold-line)] text-[var(--gold)]",
-  in_progress: "bg-[var(--gold)] text-[#0e0e0e]",
-  ready: "border border-[var(--gold)] text-[var(--gold)]",
-  completed: "text-[var(--ivory-dim)]",
-  cancelled: "text-[var(--ivory-dim)] line-through",
-};
 
 const PERIODS = [
   { key: "daily", label: "Today" },
@@ -101,16 +96,35 @@ export default function BranchOrdersPage({
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [addingTo, setAddingTo] = useState<Order | null>(null);
+  const [newOpen, setNewOpen] = useState(false);
   const [lookupId, setLookupId] = useState("");
   const [lookupResult, setLookupResult] = useState<Order | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const canView = hasPermission(me, "view_orders");
+  // view_orders is "all orders"; view_own_orders is only the ones this person placed.
+  const canView = hasPermission(me, "view_orders") || hasPermission(me, "view_own_orders");
   const canAdd = hasPermission(me, "place_orders");
+  const canAddItems = canAdd || hasPermission(me, "view_own_orders");
   const canEdit = hasPermission(me, "edit_orders");
   const canVoid = hasPermission(me, "void_orders");
+  // The source cards, channel tabs and revenue summary are analytics: only for
+  // people who can open Reports. A waiter gets the plain table of orders.
+  const showAnalytics = hasPermission(me, "access_reports");
+  // A waiter works with the orders they placed (like a customer with their
+  // own); managers and super-admins work with every order.
+  const seesAll = hasPermission(me, "view_orders");
+  // Changing other people's orders needs edit_orders; otherwise only your own.
+  const ownsOrder = (order: Order) => canEdit || (!!me && order.placed_by_staff_id === me.id);
+  // Changing an order's lines or cancelling it: the same mercy window a customer
+  // has on the QR menu — only while the kitchen hasn't started it.
+  // An order reads "pending" until its least-advanced line starts, so also check
+  // every line: once the kitchen or bar has begun any of them it is being prepared.
+  const notStarted = (order: Order) =>
+    order.status === "pending" && order.order_items.every((i) => (i.status ?? "pending") === "pending");
+  const canChange = (order: Order) =>
+    (canEdit || canAddItems) && notStarted(order) && ownsOrder(order);
 
   // Which pending orders have already been chimed for, independent of
   // whatever filter happens to be selected — switching status/period
@@ -139,7 +153,7 @@ export default function BranchOrdersPage({
             for (const order of data) {
               if (order.status !== "pending" || announced.current.has(order.id)) continue;
               announced.current.add(order.id);
-              const where = order.table_number ? `table ${order.table_number}` : "a table";
+              const where = spokenTable(order.table_number);
               announce(`new-${order.id}`, `New order from ${where}.`);
             }
           }
@@ -226,6 +240,28 @@ export default function BranchOrdersPage({
     }
   }
 
+  function onOrderPlaced(created: Order) {
+    setOrders((prev) => [created, ...prev]);
+    announced.current.add(created.id);
+    setNewOpen(false);
+    setNotice(created.table_number === 0 ? "Order sent to the kitchen (no table yet)." : `Order sent to the kitchen for table ${created.table_number ?? ""}.`.replace(" .", "."));
+    setTimeout(() => setNotice(null), 4000);
+  }
+
+  async function cancelOwnOrder(order: Order) {
+    setError(null);
+    try {
+      const updated: Order = await apiFetch(`/staff/orders/${order.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ cancel: true }),
+      });
+      setOrders((prev) => prev.map((o) => (o.id === updated.id ? updated : o)));
+      if (lookupResult?.id === updated.id) setLookupResult(updated);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't cancel that order.");
+    }
+  }
+
   async function addItems(lines: CartLine[]) {
     if (!addingTo) return;
     const updated = await apiFetch(`/staff/orders/${addingTo.id}/items`, {
@@ -248,27 +284,7 @@ export default function BranchOrdersPage({
   const unreadCount = orders.filter((o) => !o.is_read).length;
 
   function tableLabel(order: Order) {
-    return order.table_number ? `Table ${order.table_number}` : "Table";
-  }
-
-  function ordersTable(list: Order[]) {
-    return (
-      <div className="admin-data-panel">
-        <table className="admin-sheet">
-          <thead>
-            <tr>
-              <th>Time</th>
-              <th>Channel</th>
-              <th>For</th>
-              <th>Status</th>
-              <th>Total</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>{list.map(renderOrder)}</tbody>
-        </table>
-      </div>
-    );
+    return tableTitle(order.table_number);
   }
 
   function renderOrder(order: Order) {
@@ -283,130 +299,128 @@ export default function BranchOrdersPage({
       if (next && unread) setRead(order, true);
     }
 
+    const editing = editingId === order.id && canChange(order); // closes itself if the kitchen starts it
+
     return (
       <Fragment key={order.id}>
-        <tr className={unread ? "is-unread" : undefined}>
-          <td className="admin-muted">{timeOf(order.created_at)}</td>
-          <td className="admin-muted">Table</td>
+        <tr className={`od-row${unread ? " is-unread" : ""}${expanded ? " is-open" : ""}`} onClick={toggleExpand}>
           <td>
-            <span className="admin-name" style={unread ? { fontWeight: 700 } : undefined}>
-              {unread && (
-                <span
-                  aria-hidden
-                  style={{
-                    display: "inline-block",
-                    width: 7,
-                    height: 7,
-                    borderRadius: "50%",
-                    background: "#c9a24a",
-                    marginRight: 7,
-                  }}
-                />
-              )}
+            <span className="od-name">
+              {unread && <span className="od-dot" aria-label="New" />}
               {tableLabel(order)}
-              {order.seat_number && (
-                <span className="ml-1.5 font-normal">Seat {order.seat_number}</span>
-              )}
+              {order.seat_number && <span className="od-seat">Seat {order.seat_number}</span>}
             </span>
-            <div className="admin-muted">
-              {order.placed_by_name ? order.placed_by_name : "QR order"}
-            </div>
+            <span className="od-by">{order.placed_by_name ?? "QR order"}</span>
           </td>
+          <td className="od-muted od-hide-sm">{timeOf(order.created_at)}</td>
           <td>
-            <span
-              className={`rounded-full px-2 py-0.5 text-[11px] font-medium capitalize ${
-                STATUS_STYLES[order.status] ?? "text-[var(--ivory-dim)]"
-              }`}
-            >
+            <span className="od-pill" data-status={order.status}>
               {order.status.replace("_", " ")}
             </span>
           </td>
-          <td className="admin-price">{gbp.format(order.total_amount)}</td>
-          <td>
+          <td className="od-total">{gbp.format(order.total_amount)}</td>
+          <td className="od-chev">
             <button
               type="button"
-              className="admin-edit"
               aria-label={expanded ? "Hide details" : "See more"}
-              onClick={toggleExpand}
+              aria-expanded={expanded}
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleExpand();
+              }}
             >
-              <ChevronDown size={16} className={`inline transition-transform ${expanded ? "rotate-180" : ""}`} />
+              <ChevronDown size={16} className={expanded ? "rotate-180" : ""} />
             </button>
           </td>
         </tr>
         {expanded && (
-          <tr>
-            <td colSpan={6} className="border-t border-[var(--gold-line)] bg-[#080808]">
-              <p className="mb-3 font-mono text-[11px] text-[var(--ivory-dim)]">Order {order.id}</p>
-
-              {editingId === order.id ? (
-                <OrderLineEditor
-                  order={order}
-                  onSaved={(updated) => {
-                    setOrders((prev) => prev.map((o) => (o.id === updated.id ? updated : o)));
-                    if (lookupResult?.id === updated.id) setLookupResult(updated);
-                    setEditingId(null);
-                    setNotice("Order updated.");
-                    setTimeout(() => setNotice(null), 4000);
-                  }}
-                  onCancel={() => setEditingId(null)}
-                />
+          <tr className="od-detail-row">
+            <td colSpan={5}>
+              {editing ? (
+                <div className="od-edit">
+                  <OrderLineEditor
+                    order={order}
+                    onSaved={(updated) => {
+                      setOrders((prev) => prev.map((o) => (o.id === updated.id ? updated : o)));
+                      if (lookupResult?.id === updated.id) setLookupResult(updated);
+                      setEditingId(null);
+                      setNotice("Order updated.");
+                      setTimeout(() => setNotice(null), 4000);
+                    }}
+                    onCancel={() => setEditingId(null)}
+                  />
+                </div>
               ) : (
-                <>
-                  <ul className="space-y-2">
-                    {order.order_items.map((line) => {
-                      const addedLater =
-                        firstItemAt &&
-                        line.created_at &&
-                        new Date(line.created_at).getTime() - new Date(firstItemAt).getTime() >
-                          60000;
+                <div className="od-detail">
+                  <div>
+                    <ul className="od-items">
+                      {order.order_items.map((line) => {
+                        const addedLater =
+                          firstItemAt &&
+                          line.created_at &&
+                          new Date(line.created_at).getTime() - new Date(firstItemAt).getTime() > 60000;
 
-                      return (
-                        <li key={line.id} className="flex items-center gap-3 text-sm">
-                          <span className="w-6 shrink-0 tabular-nums text-[var(--ivory-dim)]">
-                            {line.quantity}×
-                          </span>
-                          <span className="flex-1 truncate text-[var(--ivory)]">
-                            {line.menu_item_title ?? "Item"}
-                            {addedLater && (
-                              <span className="ml-2 rounded-full border border-[var(--gold-line)] px-2 py-0.5 text-[11px] text-[var(--gold)]">
-                                added later
-                              </span>
-                            )}
-                          </span>
-                          <span className="tabular-nums text-[var(--ivory)]">
-                            {gbp.format(line.total_price)}
-                          </span>
-                        </li>
-                      );
-                    })}
-                  </ul>
-
-                  {order.special_request && (
-                    <p className="mt-3 rounded-lg border border-[var(--gold-line)] px-3 py-2 text-sm text-[var(--gold)]">
-                      {order.special_request}
+                        return (
+                          <li key={line.id}>
+                            <span className="od-qty">{line.quantity}×</span>
+                            <span className="od-item-name">
+                              {line.menu_item_title ?? "Item"}
+                              {addedLater && <span className="od-later">added later</span>}
+                            </span>
+                            <ItemStatus status={line.status} />
+                            <span className="od-line-total">{gbp.format(line.total_price)}</span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                    <p className="od-sum">
+                      <span>Total</span>
+                      <strong>{gbp.format(order.total_amount)}</strong>
                     </p>
-                  )}
-
-                  <div className="mt-4 flex flex-wrap gap-2">
-                    {canEdit && order.status === "pending" && (
-                      <button type="button" onClick={() => setEditingId(order.id)} className="admin-edit">
-                        <Pencil size={14} className="mr-1 inline" />
-                        Edit order
-                      </button>
-                    )}
-                    {canAdd && !closed && (
-                      <button type="button" onClick={() => setAddingTo(order)} className="admin-book">
-                        <Plus size={14} className="mr-1 inline" />
-                        Add items
-                      </button>
-                    )}
-                    {canVoid && !closed && (
-                      <button type="button" onClick={() => voidOrder(order)} className="admin-edit">
-                        Void order
-                      </button>
-                    )}
                   </div>
-                </>
+
+                  <aside className="od-meta">
+                    <dl>
+                      <dt>Order</dt>
+                      <dd className="od-mono">{order.id.slice(0, 8).toUpperCase()}</dd>
+                      <dt>Placed by</dt>
+                      <dd>{order.placed_by_name ?? "Guest (QR)"}</dd>
+                      <dt>At</dt>
+                      <dd>{timeOf(order.created_at)}</dd>
+                    </dl>
+                    {order.special_request && <p className="od-note">{order.special_request}</p>}
+
+                    <div className="od-actions">
+                      {canChange(order) && (
+                        <button type="button" onClick={() => setEditingId(order.id)} className="admin-edit">
+                          <Pencil size={14} className="mr-1 inline" />
+                          Edit order
+                        </button>
+                      )}
+                      {canAddItems && !closed && (seesAll || ownsOrder(order)) && (
+                        <button type="button" onClick={() => setAddingTo(order)} className="admin-book">
+                          <Plus size={14} className="mr-1 inline" />
+                          Add items
+                        </button>
+                      )}
+                      {canChange(order) && !canVoid && (
+                        <button type="button" onClick={() => cancelOwnOrder(order)} className="admin-edit od-void">
+                          Cancel order
+                        </button>
+                      )}
+                      {canVoid && !closed && (
+                        <button type="button" onClick={() => voidOrder(order)} className="admin-edit od-void">
+                          Void order
+                        </button>
+                      )}
+                    </div>
+                    {(canEdit || canAddItems) && ownsOrder(order) && !closed && !canChange(order) && (
+                      <p className="od-hint">
+                        Being prepared, so its items can&apos;t be changed any more. You can still add items.
+                      </p>
+                    )}
+                  </aside>
+                </div>
               )}
             </td>
           </tr>
@@ -415,113 +429,91 @@ export default function BranchOrdersPage({
     );
   }
 
+  function ordersTable(list: Order[]) {
+    return (
+      <div className="od-table-wrap">
+        <table className="od-table">
+          <thead>
+            <tr>
+              <th>Order</th>
+              <th className="od-hide-sm">Time</th>
+              <th>Status</th>
+              <th className="od-right">Total</th>
+              <th aria-label="Details" />
+            </tr>
+          </thead>
+          <tbody>{list.map(renderOrder)}</tbody>
+        </table>
+      </div>
+    );
+  }
+
   return (
     <>
-      <div className="flex items-center justify-between gap-3">
-        <h1 className="!mb-0">Orders</h1>
-        <AdminSoundButton
-          enabled={enabled}
-          onToggle={toggle}
-          needsUnlock={needsUnlock}
-          onUnlock={unlock}
-          onTest={test}
-        />
-      </div>
-      <p className="admin-dek">
-        {unreadCount > 0 ? `${unreadCount} new · ` : ""}
-        {visible.length} ticket{visible.length === 1 ? "" : "s"}
-        {visible.length === 200 && " (showing the most recent 200)"}
-      </p>
+      <header className="od-head">
+        <div>
+          <h1>Orders</h1>
+          <p className="od-sub">
+            {liveCount > 0 ? <strong>{liveCount} live</strong> : "Nothing live"}
+            {" · "}
+            {visible.length} order{visible.length === 1 ? "" : "s"}
+            {unreadCount > 0 && ` · ${unreadCount} new`}
+            {visible.length === 200 && " (showing the most recent 200)"}
+          </p>
+        </div>
+        <span className="od-head-acts">
+          {canAdd && (
+            <button type="button" onClick={() => setNewOpen(true)} className="admin-book inline-flex items-center gap-1.5">
+              <Plus size={14} />
+              New order
+            </button>
+          )}
+          <AdminSoundButton
+            enabled={enabled}
+            onToggle={toggle}
+            needsUnlock={needsUnlock}
+            onUnlock={unlock}
+            onTest={test}
+          />
+        </span>
+      </header>
 
       {error && <p className="admin-hold mb-3 text-sm">{error}</p>}
-      {notice && <p className="admin-dek mb-3 text-sm">{notice}</p>}
+      {notice && <p className="in-ok mb-3">{notice}</p>}
 
-      <section className="admin-board tight" aria-label="Order sources">
-        {channel !== "table" && (
-          <article className="admin-card">
-            <h2>Collection</h2>
-            <p className="admin-stat admin-hold">Live</p>
-            <p>Guests order on Toast. Tickets list here when the API is connected.</p>
-            <div className="admin-acts">
-              {branch.settings?.toast && (
-                <a className="admin-book" href={branch.settings.toast} target="_blank" rel="noopener">
-                  {branch.name} Toast
-                </a>
-              )}
-            </div>
-          </article>
-        )}
-        {channel !== "collection" && (
-          <article className="admin-card">
-            <h2>Table</h2>
-            <p className="admin-stat">{liveCount}</p>
-            <p>Guests scan the table&rsquo;s QR code, or a waiter places the order for them.</p>
-            <Link className="admin-act" href={`/${branchSlug}/qr`}>
-              QR Codes
-            </Link>
-          </article>
-        )}
-      </section>
+      {showAnalytics && orders.length > 0 && !lookupResult && <OrderStats orders={orders} />}
 
-      <div className="admin-cats is-spread" role="group" aria-label="Channel">
-        <button type="button" className={channel === "all" ? "is-on" : undefined} onClick={() => setChannel("all")}>
-          All
-        </button>
-        <button
-          type="button"
-          className={channel === "collection" ? "is-on" : undefined}
-          onClick={() => setChannel("collection")}
-        >
-          Collection
-        </button>
-        <button
-          type="button"
-          className={channel === "table" ? "is-on" : undefined}
-          onClick={() => setChannel("table")}
-        >
-          Table
-        </button>
-      </div>
-
-      {channel === "collection" ? (
-        <p className="admin-empty">
-          Collection tickets aren&rsquo;t in this system yet — open Toast above to see them.
-        </p>
-      ) : (
-        <>
-          <form onSubmit={lookup} className="admin-tools">
-            <input
-              className="flex-1"
-              value={lookupId}
-              onChange={(e) => setLookupId(e.target.value)}
-              placeholder="Look up an order by number…"
-            />
-            <button type="submit" className="admin-book">
-              Find
+      <section className="od-toolbar" aria-label="Find and filter orders">
+        <form onSubmit={lookup} className="od-search">
+          <input
+            value={lookupId}
+            onChange={(e) => setLookupId(e.target.value)}
+            placeholder="Look up an order by number…"
+            aria-label="Order number"
+          />
+          <button type="submit" className="admin-book">
+            Find
+          </button>
+          {lookupResult && (
+            <button
+              type="button"
+              className="admin-edit"
+              onClick={() => {
+                setLookupResult(null);
+                setLookupId("");
+                setExpandedId(null);
+              }}
+            >
+              Clear
             </button>
-            {lookupResult && (
-              <button
-                type="button"
-                className="admin-book"
-                onClick={() => {
-                  setLookupResult(null);
-                  setLookupId("");
-                  setExpandedId(null);
-                }}
-              >
-                Clear
-              </button>
-            )}
-          </form>
+          )}
+        </form>
 
-          {lookupResult ? (
-            <>
-              <p className="admin-dek">Showing one order — clear the search to go back.</p>
-              {ordersTable([lookupResult])}
-            </>
-          ) : (
-            <>
-              <div className="admin-cats is-spread" role="group" aria-label="Period">
+        {!lookupResult && (
+          <div className="od-filters">
+            <div className="od-filter">
+              <span>Period</span>
+              <ScrollRow className="od-seg no-scrollbar">
                 {PERIODS.map((p) => (
                   <button
                     key={p.key}
@@ -532,58 +524,127 @@ export default function BranchOrdersPage({
                     {p.label}
                   </button>
                 ))}
-              </div>
+              </ScrollRow>
+            </div>
 
-              {orders.length > 0 && <OrderSummary orders={orders} tone="admin" />}
-
-              <div className="admin-cats is-spread" role="group" aria-label="Status">
-                {STATUSES.map((s) => (
+            <div className="od-filter">
+              <span>Status</span>
+              <ScrollRow className="od-seg no-scrollbar">
+                {STATUSES.map((st) => (
                   <button
-                    key={s.key}
+                    key={st.key}
                     type="button"
-                    className={status === s.key ? "is-on" : undefined}
-                    onClick={() => setStatus(s.key)}
+                    className={status === st.key ? "is-on" : undefined}
+                    onClick={() => setStatus(st.key)}
                   >
-                    {s.label}
+                    {st.label}
                   </button>
                 ))}
-              </div>
+              </ScrollRow>
+            </div>
 
-              {loading ? (
-                <AdminLoading />
-              ) : visible.length === 0 ? (
-                <p className="admin-empty">No orders match these filters.</p>
-              ) : (
-                ordersTable(visible)
-              )}
-            </>
+            {showAnalytics && (
+              <div className="od-filter">
+                <span>Channel</span>
+                <ScrollRow className="od-seg no-scrollbar">
+                  {(["all", "table", "collection"] as Channel[]).map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      className={channel === c ? "is-on" : undefined}
+                      onClick={() => setChannel(c)}
+                    >
+                      {c === "all" ? "All" : c === "table" ? "Table" : "Collection"}
+                    </button>
+                  ))}
+                </ScrollRow>
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
+      {!(showAnalytics && channel === "collection") && (
+        <>
+          {lookupResult && <p className="od-muted od-pad">Showing one order. Clear the search to go back.</p>}
+          {loading ? (
+            <AdminLoading />
+          ) : visible.length === 0 ? (
+            <p className="od-empty">No orders match these filters.</p>
+          ) : (
+            ordersTable(visible)
           )}
         </>
       )}
 
-      <Dialog open={addingTo !== null} onOpenChange={(open) => !open && setAddingTo(null)}>
-        {/* admin-shell here too — Dialog portals to document.body, outside
-           the layout's own admin-shell, so --gold/--ivory need their own
-           scope. */}
-        <DialogContent className="admin-shell max-h-[90vh] w-[calc(100vw-1.5rem)] max-w-3xl overflow-y-auto border border-[var(--gold-line)] bg-[var(--panel)] p-4 text-[var(--ivory)] sm:p-6">
-          <DialogHeader>
-            <DialogTitle className="text-xl font-semibold text-[var(--ivory)]">
-              Add to {addingTo && tableLabel(addingTo)}
-            </DialogTitle>
-          </DialogHeader>
-          <p className="text-sm text-[var(--ivory-dim)]">
-            These go on the same bill. Existing items can&apos;t be changed once the kitchen has
-            started.
-          </p>
-          <MenuBrowser
-            mode="ordering"
-            fetcher={fetcher}
-            onSubmitOrder={addItems}
-            submitLabel="Add to order"
-            compact
-          />
-        </DialogContent>
-      </Dialog>
+      {showAnalytics && channel === "collection" && (
+        <p className="od-empty">
+          Collection tickets aren&rsquo;t in this system yet. Open Toast below to see them.
+        </p>
+      )}
+
+      {showAnalytics && (
+        <section className="od-sources" aria-label="Order sources">
+          {channel !== "collection" && (
+            <div className="od-source">
+              <div>
+                <strong>Table orders · {liveCount} live</strong>
+                <span>Guests scan the table&rsquo;s QR code, or a waiter places the order for them.</span>
+              </div>
+              <Link className="admin-act" href={`/${branchSlug}/qr`}>
+                QR Codes
+              </Link>
+            </div>
+          )}
+          {channel !== "table" && (
+            <div className="od-source">
+              <div>
+                <strong>Collection</strong>
+                <span>Guests order on Toast. Tickets list here when the API is connected.</span>
+              </div>
+              <div className="od-source-links">
+                {branch.settings?.toast && (
+                  <a className="admin-book" href={branch.settings.toast} target="_blank" rel="noopener">
+                    {branch.name} Toast
+                  </a>
+                )}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+
+      <OrderDialog
+        open={addingTo !== null}
+        onOpenChange={(open) => !open && setAddingTo(null)}
+        title={`Add to ${addingTo ? tableLabel(addingTo) : ""}`}
+      >
+        {addingTo && (
+          <section className="rounded-2xl border border-[var(--gold-line)] bg-[var(--panel-2)] p-4">
+            <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--gold)]">
+              Already on this order
+            </p>
+            <ul className="space-y-1.5">
+              {(orders.find((o) => o.id === addingTo.id) ?? addingTo).order_items.map((line) => (
+                <li key={line.id} className="flex items-center gap-3 text-sm">
+                  <span className="w-6 shrink-0 tabular-nums text-[var(--ivory-dim)]">{line.quantity}×</span>
+                  <span className="flex-1 truncate text-[var(--ivory)]">{line.menu_item_title ?? "Item"}</span>
+                  <ItemStatus status={line.status} />
+                </li>
+              ))}
+            </ul>
+            <p className="mt-3 text-xs text-[var(--ivory-dim)]">
+              What you add below is new: it goes to the kitchen or bar on its own and is added to the same bill.
+              Items already preparing or served aren&apos;t changed.
+            </p>
+          </section>
+        )}
+        <OrderMenu fetcher={fetcher} onSubmitOrder={addItems} submitLabel="Add to order" markNew />
+      </OrderDialog>
+
+      <OrderDialog open={newOpen} onOpenChange={setNewOpen} title="New order">
+        {newOpen && branch && <PlaceOrderPanel branchId={branch.id} onPlaced={onOrderPlaced} />}
+      </OrderDialog>
     </>
   );
 }
