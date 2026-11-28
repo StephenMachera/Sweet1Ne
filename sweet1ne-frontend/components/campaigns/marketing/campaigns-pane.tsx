@@ -5,6 +5,7 @@ import { Copy, ImageIcon, Mail, Pencil, Plus, Send, Trash2, Users } from "lucide
 import { apiFetch } from "@/lib/api";
 import { createClient } from "@/lib/supabase/client";
 import { useMediaLibrary, mediaThumb } from "@/lib/use-media-library";
+import { MediaFolderFilter } from "@/components/media/folder-filter";
 import { EmojiField } from "@/components/ui/emoji-field";
 import { BANNER_POSITIONS } from "@/lib/promotion-blocks";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -2210,39 +2211,45 @@ function ImageBlockFields({
         <>
           {/* Quick pick from the media library — same small-grid-plus-More
               pattern as the menu item editor. */}
-          <div className="admin-media-grid is-quick">
-            {media.slice(0, visibleMedia).map((item) => {
-              const thumb = mediaThumb(item);
-              const selected = block.url === thumb;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  className={`${item.kind === "video" ? "is-film " : ""}${selected ? "is-on" : ""}`.trim()}
-                  aria-pressed={selected}
-                  onClick={() =>
-                    onChange(
-                      selected
-                        ? { url: "" }
-                        : { url: thumb, fit: "fill", full_width: true },
-                    )
-                  }
-                >
-                  {thumb && <img src={thumb} alt="" />}
-                  <span>{item.label}</span>
-                </button>
-              );
-            })}
-          </div>
-          {visibleMedia < media.length && (
-            <button
-              type="button"
-              className="admin-ghost"
-              onClick={() => setVisibleMedia((v) => v + MEDIA_PAGE_SIZE)}
-            >
-              More images
-            </button>
-          )}
+          <MediaFolderFilter media={media} prefer="Campaigns">
+            {(media) => (
+              <>
+                <div className="admin-media-grid is-quick">
+                  {media.slice(0, visibleMedia).map((item) => {
+                    const thumb = mediaThumb(item);
+                    const selected = block.url === thumb;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        className={`${item.kind === "video" ? "is-film " : ""}${selected ? "is-on" : ""}`.trim()}
+                        aria-pressed={selected}
+                        onClick={() =>
+                          onChange(
+                            selected
+                              ? { url: "" }
+                              : { url: thumb, fit: "fill", full_width: true },
+                          )
+                        }
+                      >
+                        {thumb && <img src={thumb} alt="" />}
+                        <span>{item.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                {visibleMedia < media.length && (
+                  <button
+                    type="button"
+                    className="admin-ghost"
+                    onClick={() => setVisibleMedia((v) => v + MEDIA_PAGE_SIZE)}
+                  >
+                    More images
+                  </button>
+                )}
+              </>
+            )}
+          </MediaFolderFilter>
 
           <label className="!mb-0 !inline-flex cursor-pointer items-center gap-1.5 !normal-case !tracking-normal text-[var(--ivory-dim)] hover:text-[var(--ivory)]">
             <ImageIcon size={14} />

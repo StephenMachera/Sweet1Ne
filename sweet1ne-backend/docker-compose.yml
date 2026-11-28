@@ -14,6 +14,16 @@ services:
     networks:
       - sweet1ne
 
+  # The Next.js site. Built with its NEXT_PUBLIC_* values baked in (see
+  # deploy-web.sh), so it needs no .env on the server. nginx proxies to it.
+  web:
+    image: ghcr.io/stephenmachera/sweet1ne-web:latest
+    restart: unless-stopped
+    expose:
+      - "3000"
+    networks:
+      - sweet1ne
+
   nginx:
     image: nginx:1.27-alpine
     restart: unless-stopped

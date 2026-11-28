@@ -3,11 +3,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import JSZip from "jszip";
-import { Check, Download, FolderUp, FileJson, Search, Trash2 } from "lucide-react";
+import { Check, Download, Folder, FolderPlus, FolderUp, FileJson, Search, Trash2 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { createClient } from "@/lib/supabase/client";
 import { useMe, hasPermission } from "@/lib/use-me";
-import type { MediaItem, MediaKind } from "@/lib/use-media-library";
+import type { MediaFolder, MediaItem, MediaKind } from "@/lib/use-media-library";
 import { AdminLoading } from "@/components/admin/admin-loading";
 import { SideSheet } from "@/components/ui/side-sheet";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -106,6 +106,18 @@ export function MediaView({ redirectTo }: { redirectTo: string }) {
   const [filter, setFilter] = useState<"all" | Kind>("all");
   const [query, setQuery] = useState("");
 
+  const [folders, setFolders] = useState<MediaFolder[]>([]);
+  // "all", "none" (unsorted) or a folder id.
+  const [openFolder, setOpenFolder] = useState("all");
+  // Where new uploads and imports are filed; "" is unsorted.
+  const [uploadTo, setUploadTo] = useState("");
+  // The folder being named: "new" creates, a folder renames, null is closed.
+  const [naming, setNaming] = useState<"new" | MediaFolder | null>(null);
+  const [folderName, setFolderName] = useState("");
+  const [folderError, setFolderError] = useState<string | null>(null);
+  const [savingFolder, setSavingFolder] = useState(false);
+  const [removingFolder, setRemovingFolder] = useState<MediaFolder | null>(null);
+
   const load = useCallback(
     () =>
       apiFetch("/media")
@@ -118,6 +130,75 @@ export function MediaView({ redirectTo }: { redirectTo: string }) {
   useEffect(() => {
     load();
   }, [load]);
+
+  useEffect(() => {
+    apiFetch("/media/folders")
+      .then(setFolders)
+      .catch((e) => setError(e.message));
+  }, []);
+
+  function showFolder(id: string) {
+    setOpenFolder(id);
+    setSelected(new Set());
+  }
+
+  function openAdd() {
+    setUploadTo(openFolder === "all" || openFolder === "none" ? "" : openFolder);
+    setAddOpen(true);
+  }
+
+  const byName = (a: MediaFolder, b: MediaFolder) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
+
+  async function saveFolder(e: React.FormEvent) {
+    e.preventDefault();
+    if (!naming) return;
+    setSavingFolder(true);
+    setFolderError(null);
+    try {
+      const saved: MediaFolder = await apiFetch(naming === "new" ? "/media/folders" : `/media/folders/${naming.id}`, {
+        method: naming === "new" ? "POST" : "PATCH",
+        body: JSON.stringify({ name: folderName }),
+      });
+      setFolders((prev) => [...prev.filter((f) => f.id !== saved.id), saved].sort(byName));
+      if (naming === "new") showFolder(saved.id);
+      setNaming(null);
+    } catch (err) {
+      setFolderError(err instanceof Error ? err.message : "Couldn't save that folder.");
+    } finally {
+      setSavingFolder(false);
+    }
+  }
+
+  async function removeFolder(folder: MediaFolder) {
+    setRemovingFolder(null);
+    setError(null);
+    try {
+      await apiFetch(`/media/folders/${folder.id}`, { method: "DELETE" });
+      setFolders((prev) => prev.filter((f) => f.id !== folder.id));
+      setItems((prev) => prev.map((m) => (m.folder_id === folder.id ? { ...m, folder_id: null } : m)));
+      showFolder("all");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't remove that folder.");
+    }
+  }
+
+  /** File pictures into a folder ("" takes them out of any). */
+  async function moveTo(ids: string[], folderId: string) {
+    if (ids.length === 0) return;
+    setError(null);
+    try {
+      const moved: MediaItem[] = await apiFetch("/media/move", {
+        method: "POST",
+        body: JSON.stringify({ ids, folder_id: folderId || null }),
+      });
+      const byId = new Map(moved.map((m) => [m.id, m]));
+      setItems((prev) => prev.map((m) => byId.get(m.id) ?? m));
+      setReviewing((r) => (r ? byId.get(r.id) ?? r : r));
+      setSelected(new Set());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't move that.");
+    }
+  }
 
   useEffect(() => {
     if (meLoading || !me) return;
@@ -166,7 +247,7 @@ export function MediaView({ redirectTo }: { redirectTo: string }) {
 
       const created = await apiFetch("/media", {
         method: "POST",
-        body: JSON.stringify({ label, kind, src, poster, alt: label }),
+        body: JSON.stringify({ label, kind, src, poster, alt: label, folder_id: uploadTo || null }),
       });
 
       setItems((prev) => [created, ...prev]);
@@ -212,7 +293,7 @@ export function MediaView({ redirectTo }: { redirectTo: string }) {
         const rowKind: Kind = f.type === "image/gif" ? "gif" : "still";
         const row = await apiFetch("/media", {
           method: "POST",
-          body: JSON.stringify({ label: rowLabel, kind: rowKind, src, poster: null, alt: rowLabel }),
+          body: JSON.stringify({ label: rowLabel, kind: rowKind, src, poster: null, alt: rowLabel, folder_id: uploadTo || null }),
         });
         created.push(row);
       } catch (err) {
@@ -281,6 +362,7 @@ export function MediaView({ redirectTo }: { redirectTo: string }) {
               src,
               poster: obj.poster ?? null,
               alt: obj.alt || rowLabel,
+              folder_id: uploadTo || null,
             }),
           });
           created.push(row);
@@ -445,8 +527,26 @@ export function MediaView({ redirectTo }: { redirectTo: string }) {
 
   const count = (k: Kind) => items.filter((m) => m.kind === k).length;
   const q = query.trim().toLowerCase();
-  const shown = items.filter(
+  const inFolder = items.filter((m) =>
+    openFolder === "all" ? true : openFolder === "none" ? !m.folder_id : m.folder_id === openFolder,
+  );
+  const shown = inFolder.filter(
     (m) => (filter === "all" || m.kind === filter) && (!q || m.label.toLowerCase().includes(q)),
+  );
+  const current = folders.find((f) => f.id === openFolder) ?? null;
+  const unsorted = items.filter((m) => !m.folder_id);
+  const tiles = [
+    { id: "all", name: "All media", pictures: items },
+    ...folders.map((f) => ({ id: f.id, name: f.name, pictures: items.filter((m) => m.folder_id === f.id) })),
+    ...(unsorted.length || openFolder === "none" ? [{ id: "none", name: "Unsorted", pictures: unsorted }] : []),
+  ];
+  const folderOptions = (
+    <>
+      <option value="">Unsorted</option>
+      {folders.map((f) => (
+        <option key={f.id} value={f.id}>{f.name}</option>
+      ))}
+    </>
   );
 
   return (
@@ -466,7 +566,7 @@ export function MediaView({ redirectTo }: { redirectTo: string }) {
             <Download size={14} className="-mt-0.5 mr-1 inline" />
             Export
           </button>
-          <button type="button" className="admin-book" onClick={() => setAddOpen(true)}>
+          <button type="button" className="admin-book" onClick={openAdd}>
             + Add media
           </button>
         </span>
@@ -481,6 +581,66 @@ export function MediaView({ redirectTo }: { redirectTo: string }) {
         <Kpi label="GIFs" value={count("gif")} note="Moving pictures" />
         <Kpi label="Films" value={count("video")} note="With a poster each" />
       </section>
+
+      <section className="mf-folders" aria-label="Folders">
+        {tiles.map((t) => {
+          const covers = t.pictures.map((m) => (m.kind === "video" ? m.poster : m.src)).filter(Boolean).slice(0, 4);
+          return (
+            <button
+              key={t.id}
+              type="button"
+              className={`mf-folder${openFolder === t.id ? " is-on" : ""}`}
+              aria-pressed={openFolder === t.id}
+              onClick={() => showFolder(t.id)}
+            >
+              <span className="mf-cover">
+                {covers.length === 0 ? (
+                  <Folder size={30} strokeWidth={1.4} aria-hidden />
+                ) : (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  covers.map((src, i) => <img key={i} src={src as string} alt="" loading="lazy" />)
+                )}
+              </span>
+              <strong>{t.name}</strong>
+              <em>{t.pictures.length} {t.pictures.length === 1 ? "item" : "items"}</em>
+            </button>
+          );
+        })}
+        <button
+          type="button"
+          className="mf-folder is-new"
+          onClick={() => {
+            setFolderName("");
+            setFolderError(null);
+            setNaming("new");
+          }}
+        >
+          <FolderPlus size={28} strokeWidth={1.4} aria-hidden />
+          <strong>New folder</strong>
+        </button>
+      </section>
+
+      <div className="mf-head">
+        <h2>{current?.name ?? (openFolder === "none" ? "Unsorted" : "All media")}</h2>
+        {current && (
+          <span>
+            <button
+              type="button"
+              className="admin-edit"
+              onClick={() => {
+                setFolderName(current.name);
+                setFolderError(null);
+                setNaming(current);
+              }}
+            >
+              Rename
+            </button>
+            <button type="button" className="admin-edit" onClick={() => setRemovingFolder(current)}>
+              Delete folder
+            </button>
+          </span>
+        )}
+      </div>
 
       <div className="ix-bar">
         <ScrollRow className="od-seg no-scrollbar">
@@ -499,22 +659,39 @@ export function MediaView({ redirectTo }: { redirectTo: string }) {
       {selectMode && (
         <div className="md-selbar" role="status">
           <span>{selected.size ? `${selected.size} selected` : "Tap pictures to select them"}</span>
-          <button
-            type="button"
-            className="admin-book"
-            disabled={selected.size === 0 || bulkDeleting}
-            onClick={() => setConfirmDelete("many")}
-          >
-            <Trash2 size={14} className="-mt-0.5 mr-1 inline" />
-            {bulkDeleting ? "Removing…" : "Delete selected"}
-          </button>
+          <span className="md-selacts">
+            <select
+              aria-label="Move selected to a folder"
+              value="pick"
+              disabled={selected.size === 0}
+              onChange={(e) => moveTo(Array.from(selected), e.target.value)}
+            >
+              <option value="pick" disabled>Move to…</option>
+              {folderOptions}
+            </select>
+            <button
+              type="button"
+              className="admin-book"
+              disabled={selected.size === 0 || bulkDeleting}
+              onClick={() => setConfirmDelete("many")}
+            >
+              <Trash2 size={14} className="-mt-0.5 mr-1 inline" />
+              {bulkDeleting ? "Removing…" : "Delete selected"}
+            </button>
+          </span>
         </div>
       )}
 
       {loading ? (
         <AdminLoading />
       ) : shown.length === 0 ? (
-        <p className="od-empty">{items.length === 0 ? "The library is empty. Add a photo, GIF or film to begin." : "Nothing matches that."}</p>
+        <p className="od-empty">
+          {items.length === 0
+            ? "The library is empty. Add a photo, GIF or film to begin."
+            : inFolder.length === 0
+              ? "This folder is empty. Add media here, or select pictures elsewhere and move them in."
+              : "Nothing matches that."}
+        </p>
       ) : (
         <div className="admin-media-grid md-grid">
           {shown.map((m) => {
@@ -552,6 +729,12 @@ export function MediaView({ redirectTo }: { redirectTo: string }) {
         description="Upload one file, or bring in a whole folder or a JSON list."
       >
         <form className="ss-form" onSubmit={handleSubmit}>
+          <label className="ss-field">
+            <span>Folder</span>
+            <select value={uploadTo} onChange={(e) => setUploadTo(e.target.value)}>
+              {folderOptions}
+            </select>
+          </label>
           <div className="ss-two">
             <label className="ss-field">
               <span>Type</span>
@@ -682,6 +865,12 @@ export function MediaView({ redirectTo }: { redirectTo: string }) {
               // eslint-disable-next-line @next/next/no-img-element
               <img className="md-preview" src={reviewing.src} alt="" />
             )}
+            <label className="ss-field">
+              <span>Folder</span>
+              <select value={reviewing.folder_id ?? ""} onChange={(e) => moveTo([reviewing.id], e.target.value)}>
+                {folderOptions}
+              </select>
+            </label>
             <div className="ss-actions">
               <button type="button" className="admin-book" disabled={reviewing.locked} onClick={() => setConfirmDelete("one")}>
                 Delete
@@ -693,6 +882,39 @@ export function MediaView({ redirectTo }: { redirectTo: string }) {
           </div>
         )}
       </SideSheet>
+
+      <SideSheet
+        open={naming !== null}
+        onOpenChange={(o) => !o && setNaming(null)}
+        title={naming === "new" ? "New folder" : "Rename folder"}
+        description="Folders only organise the library. Moving a picture never breaks where it's already used."
+      >
+        <form className="ss-form" onSubmit={saveFolder}>
+          {folderError && <p className="ss-error" role="alert">{folderError}</p>}
+          <label className="ss-field">
+            <span>Folder name</span>
+            <input required maxLength={60} placeholder="Wallpapers" value={folderName} onChange={(e) => setFolderName(e.target.value)} />
+          </label>
+          <div className="ss-actions">
+            <button type="submit" className="admin-book" disabled={savingFolder}>
+              {savingFolder ? "Saving…" : "Save"}
+            </button>
+            <button type="button" className="ss-ghost" onClick={() => setNaming(null)}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      </SideSheet>
+
+      <ConfirmDialog
+        open={removingFolder !== null}
+        title={`Delete the “${removingFolder?.name ?? ""}” folder?`}
+        confirmLabel="Delete folder"
+        onConfirm={() => removingFolder && removeFolder(removingFolder)}
+        onCancel={() => setRemovingFolder(null)}
+      >
+        Only the folder goes. Its pictures stay in the library under Unsorted.
+      </ConfirmDialog>
 
       <ConfirmDialog
         open={confirmDelete !== null}

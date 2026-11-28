@@ -2,6 +2,7 @@
 
 import { EmojiField } from "@/components/ui/emoji-field";
 import { mediaThumb, type MediaItem } from "@/lib/use-media-library";
+import { MediaFolderFilter } from "@/components/media/folder-filter";
 import {
   addBlock,
   BANNER_POSITIONS,
@@ -30,7 +31,11 @@ export function BackgroundPicker({
   return (
     <div>
       {value && (
-        <button type="button" className="admin-edit mb-2" onClick={() => onChange(null)}>
+        <button
+          type="button"
+          className="admin-edit mb-2"
+          onClick={() => onChange(null)}
+        >
           Remove background — card goes back to plain, see-through
         </button>
       )}
@@ -72,32 +77,36 @@ export function HeroPicker({
   const hero = heroImageOf(layout);
 
   return (
-    <div className="admin-media-grid is-compact">
-      {media.map((item) => {
-        const thumb = mediaThumb(item);
-        const selected = !!hero && hero.image_url === thumb;
-        return (
-          <button
-            key={item.id}
-            type="button"
-            className={`${item.kind === "video" ? "is-film " : ""}${selected ? "is-on" : ""}`.trim()}
-            aria-pressed={selected}
-            onClick={() =>
-              onChange(
-                hero
-                  ? updateBlock(layout, hero.id, {
-                      image_url: thumb,
-                    } as Partial<PromotionBlock>)
-                  : addBlock(layout, "image", thumb),
-              )
-            }
-          >
-            {thumb && <img src={thumb} alt="" />}
-            <span>{item.label}</span>
-          </button>
-        );
-      })}
-    </div>
+    <MediaFolderFilter media={media} prefer="Campaigns">
+      {(shown) => (
+        <div className="admin-media-grid is-compact">
+          {shown.map((item) => {
+            const thumb = mediaThumb(item);
+            const selected = !!hero && hero.image_url === thumb;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                className={`${item.kind === "video" ? "is-film " : ""}${selected ? "is-on" : ""}`.trim()}
+                aria-pressed={selected}
+                onClick={() =>
+                  onChange(
+                    hero
+                      ? updateBlock(layout, hero.id, {
+                          image_url: thumb,
+                        } as Partial<PromotionBlock>)
+                      : addBlock(layout, "image", thumb),
+                  )
+                }
+              >
+                {thumb && <img src={thumb} alt="" />}
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </MediaFolderFilter>
   );
 }
 
@@ -206,35 +215,39 @@ export function PromotionLayoutEditor({
 
           {block.type === "image" && (
             <>
-              <div className="admin-media-grid">
-                {media.length === 0 && (
-                  <button type="button" className="is-none" disabled>
-                    <span>No media yet</span>
-                  </button>
+              <MediaFolderFilter media={media} prefer="Campaigns">
+                {(shown) => (
+                  <div className="admin-media-grid">
+                    {shown.length === 0 && (
+                      <button type="button" className="is-none" disabled>
+                        <span>No media yet</span>
+                      </button>
+                    )}
+                    {shown.map((item) => {
+                      const thumb = mediaThumb(item);
+                      const selected = block.image_url === thumb;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          className={`${item.kind === "video" ? "is-film " : ""}${selected ? "is-on" : ""}`.trim()}
+                          aria-pressed={selected}
+                          onClick={() =>
+                            onChange(
+                              updateBlock(layout, block.id, {
+                                image_url: selected ? "" : thumb,
+                              } as Partial<PromotionBlock>),
+                            )
+                          }
+                        >
+                          {thumb && <img src={thumb} alt="" />}
+                          <span>{item.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 )}
-                {media.map((item) => {
-                  const thumb = mediaThumb(item);
-                  const selected = block.image_url === thumb;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      className={`${item.kind === "video" ? "is-film " : ""}${selected ? "is-on" : ""}`.trim()}
-                      aria-pressed={selected}
-                      onClick={() =>
-                        onChange(
-                          updateBlock(layout, block.id, {
-                            image_url: selected ? "" : thumb,
-                          } as Partial<PromotionBlock>),
-                        )
-                      }
-                    >
-                      {thumb && <img src={thumb} alt="" />}
-                      <span>{item.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
+              </MediaFolderFilter>
               <label>
                 <input
                   type="checkbox"

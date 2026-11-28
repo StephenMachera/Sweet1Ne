@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { apiFetch } from "@/lib/api";
 import { useMediaLibrary, mediaThumb } from "@/lib/use-media-library";
+import { MediaFolderFilter } from "@/components/media/folder-filter";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { lightLook, useAdminTheme } from "@/lib/admin-theme";
 import type { MainCategory } from "./menu-browser";
@@ -65,34 +66,40 @@ export function CoursePictureDialog({
           This medal sits on the website. The table phone uses the dish pictures.
         </p>
         {error && <p className="admin-hold text-xs">{error}</p>}
-        <div className="admin-media-grid is-compact">
-          {media.slice(0, visibleMedia).map((item) => {
-            const thumb = mediaThumb(item);
-            const selected = category?.picture === thumb;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                className={`${item.kind === "video" ? "is-film " : ""}${selected ? "is-on" : ""}`.trim()}
-                aria-pressed={selected}
-                disabled={saving}
-                onClick={() => pick(thumb)}
-              >
-                {thumb && <img src={thumb} alt="" />}
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
-        </div>
-        {visibleMedia < media.length && (
-          <button
-            type="button"
-            className="admin-ghost"
-            onClick={() => setVisibleMedia((v) => v + MEDIA_PAGE_SIZE)}
-          >
-            More images
-          </button>
-        )}
+        <MediaFolderFilter media={media} prefer="Menu">
+          {(media) => (
+            <>
+              <div className="admin-media-grid is-compact">
+                {media.slice(0, visibleMedia).map((item) => {
+                  const thumb = mediaThumb(item);
+                  const selected = category?.picture === thumb;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className={`${item.kind === "video" ? "is-film " : ""}${selected ? "is-on" : ""}`.trim()}
+                      aria-pressed={selected}
+                      disabled={saving}
+                      onClick={() => pick(thumb)}
+                    >
+                      {thumb && <img src={thumb} alt="" />}
+                      <span>{item.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              {visibleMedia < media.length && (
+                <button
+                  type="button"
+                  className="admin-ghost"
+                  onClick={() => setVisibleMedia((v) => v + MEDIA_PAGE_SIZE)}
+                >
+                  More images
+                </button>
+              )}
+            </>
+          )}
+        </MediaFolderFilter>
         <div className="flex justify-end pt-2">
           <button type="button" className="admin-edit" onClick={onClose}>
             Close

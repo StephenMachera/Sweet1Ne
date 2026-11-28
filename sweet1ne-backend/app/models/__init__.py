@@ -16,7 +16,7 @@ from app.models.event import Event
 from app.models.reservation import Reservation
 from app.models.newsletter_subscriber import NewsletterSubscriber
 from app.models.campigns import Campaign
-from app.models.media import Media
+from app.models.media import Media, MediaFolder
 from app.models.promotion import Promotion
 from app.models.guest_visit import GuestVisit
 from app.models.campaign_recipient import CampaignRecipient
@@ -49,6 +49,7 @@ __all__ = [
     "NewsletterSubscriber",
     "Campaign",
     "Media",
+    "MediaFolder",
     "Promotion",
     "GuestVisit",
     "CampaignRecipient",

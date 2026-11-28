@@ -1,6 +1,10 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // Self-contained server bundle (.next/standalone) so the Docker image ships
+  // only what runs, not the whole node_modules tree.
+  output: "standalone",
+
   // The in-house /reservations page is gone for good — booking always
   // goes through a branch's SevenRooms page instead (see
   // lib/site-content.ts). This catches whoever still has the old URL —
@@ -30,6 +34,15 @@ const nextConfig: NextConfig = {
     const cached = "public, max-age=86400, stale-while-revalidate=604800";
 
     return [
+      // Was in vercel.json, which only Vercel reads — kept here so the
+      // headers survive self-hosting.
+      {
+        source: "/:path*",
+        headers: [
+          { key: "X-Frame-Options", value: "SAMEORIGIN" },
+          { key: "Content-Security-Policy", value: "frame-ancestors 'self';" },
+        ],
+      },
       { source: "/videos/:path*", headers: [{ key: "Cache-Control", value: cached }] },
       { source: "/images/:path*", headers: [{ key: "Cache-Control", value: cached }] },
     ];

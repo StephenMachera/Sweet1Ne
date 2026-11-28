@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { apiFetch } from "@/lib/api";
 import { useMediaLibrary, mediaThumb } from "@/lib/use-media-library";
+import { MediaFolderFilter } from "@/components/media/folder-filter";
 import type { MainCategory, SubCategory, MenuItem } from "./menu-browser";
 
 const MEDIA_PAGE_SIZE = 9; // 3x3 — same grid shape as the event composer's gallery
@@ -198,43 +199,49 @@ export function MenuItemForm({
             to reveal the next nine once the library outgrows one page.
             Up to 5 selections — the guest phone opens them as a carousel,
             in the order picked. */}
-        <div className="admin-media-grid is-quick">
-          {Array.from({ length: Math.max(MEDIA_PAGE_SIZE, Math.min(visibleMedia, media.length)) }, (_, i) => {
-            const item = media[i];
-            if (!item) {
-              return (
-                <button key={`empty-${i}`} type="button" className="is-none" disabled>
-                  <span>No image</span>
+        <MediaFolderFilter media={media} prefer="Menu">
+          {(media) => (
+            <>
+              <div className="admin-media-grid is-quick">
+                {Array.from({ length: Math.max(MEDIA_PAGE_SIZE, Math.min(visibleMedia, media.length)) }, (_, i) => {
+                  const item = media[i];
+                  if (!item) {
+                    return (
+                      <button key={`empty-${i}`} type="button" className="is-none" disabled>
+                        <span>No image</span>
+                      </button>
+                    );
+                  }
+                  const thumb = mediaThumb(item);
+                  const order = pictures.indexOf(thumb);
+                  const selected = order !== -1;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className={`${item.kind === "video" ? "is-film " : ""}${selected ? "is-on" : ""}`.trim()}
+                      aria-pressed={selected}
+                      disabled={!selected && pictures.length >= MAX_PICTURES}
+                      onClick={() => togglePicture(thumb)}
+                    >
+                      {thumb && <img src={thumb} alt="" />}
+                      <span>{selected ? `${order + 1} · ${item.label}` : item.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              {visibleMedia < media.length && (
+                <button
+                  type="button"
+                  className="admin-ghost mb-3"
+                  onClick={() => setVisibleMedia((v) => v + MEDIA_PAGE_SIZE)}
+                >
+                  More
                 </button>
-              );
-            }
-            const thumb = mediaThumb(item);
-            const order = pictures.indexOf(thumb);
-            const selected = order !== -1;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                className={`${item.kind === "video" ? "is-film " : ""}${selected ? "is-on" : ""}`.trim()}
-                aria-pressed={selected}
-                disabled={!selected && pictures.length >= MAX_PICTURES}
-                onClick={() => togglePicture(thumb)}
-              >
-                {thumb && <img src={thumb} alt="" />}
-                <span>{selected ? `${order + 1} · ${item.label}` : item.label}</span>
-              </button>
-            );
-          })}
-        </div>
-        {visibleMedia < media.length && (
-          <button
-            type="button"
-            className="admin-ghost mb-3"
-            onClick={() => setVisibleMedia((v) => v + MEDIA_PAGE_SIZE)}
-          >
-            More
-          </button>
-        )}
+              )}
+            </>
+          )}
+        </MediaFolderFilter>
 
         <div className="admin-row">
           <label>

@@ -5,6 +5,7 @@ import { apiFetch } from "@/lib/api";
 import { createClient } from "@/lib/supabase/client";
 import { slugify } from "@/lib/utils";
 import { useMediaLibrary, mediaThumb, type MediaItem } from "@/lib/use-media-library";
+import { MediaFolderFilter } from "@/components/media/folder-filter";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -574,31 +575,37 @@ function LayoutEditor({
 
           {block.type === "image" && (
             <>
-              <div className="admin-media-grid">
-                {media.length === 0 && (
-                  <button type="button" className="is-none" disabled>
-                    <span>No media yet</span>
-                  </button>
+              <MediaFolderFilter media={media} prefer="Events">
+                {(media) => (
+                  <>
+                    <div className="admin-media-grid">
+                      {media.length === 0 && (
+                        <button type="button" className="is-none" disabled>
+                          <span>No media yet</span>
+                        </button>
+                      )}
+                      {media.map((item) => {
+                        const thumb = mediaThumb(item);
+                        const selected = block.image_url === thumb;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            className={`${item.kind === "video" ? "is-film " : ""}${selected ? "is-on" : ""}`.trim()}
+                            aria-pressed={selected}
+                            onClick={() =>
+                              onChange(updateBlock(layout, block.id, { image_url: selected ? "" : thumb } as Partial<EventBlock>))
+                            }
+                          >
+                            {thumb && <img src={thumb} alt="" />}
+                            <span>{item.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </>
                 )}
-                {media.map((item) => {
-                  const thumb = mediaThumb(item);
-                  const selected = block.image_url === thumb;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      className={`${item.kind === "video" ? "is-film " : ""}${selected ? "is-on" : ""}`.trim()}
-                      aria-pressed={selected}
-                      onClick={() =>
-                        onChange(updateBlock(layout, block.id, { image_url: selected ? "" : thumb } as Partial<EventBlock>))
-                      }
-                    >
-                      {thumb && <img src={thumb} alt="" />}
-                      <span>{item.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
+              </MediaFolderFilter>
               {block.image_url && (
                 <div className="admin-anchor-grid" role="group" aria-label="Picture position">
                   {BANNER_POSITIONS.map(({ key, label }) => (
@@ -719,7 +726,11 @@ function AdminEventForm({ event, branches, draft, onDraftChange, onSaved, onCanc
         <div className="admin-block-head">
           <p>Pictures</p>
         </div>
-        <QuickGallery media={media} layout={layout} onChange={(next) => onDraftChange({ layout: next })} />
+        <MediaFolderFilter media={media} prefer="Events">
+          {(shown) => (
+            <QuickGallery media={shown} layout={layout} onChange={(next) => onDraftChange({ layout: next })} />
+          )}
+        </MediaFolderFilter>
 
         <LayoutEditor media={media} layout={layout} onChange={(next) => onDraftChange({ layout: next })} />
 

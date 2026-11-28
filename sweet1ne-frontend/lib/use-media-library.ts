@@ -7,6 +7,8 @@ export type MediaKind = "still" | "gif" | "video";
 
 export type MediaItem = {
   id: string;
+  /** Null (or missing, from an older API) means unsorted. */
+  folder_id?: string | null;
   label: string;
   kind: MediaKind;
   src: string;
@@ -15,6 +17,34 @@ export type MediaItem = {
   locked: boolean;
   created_at: string;
 };
+
+export type MediaFolder = { id: string; name: string };
+
+// Several pickers can mount at once (an editor with many picture blocks) —
+// they share one request. Cleared once it lands, so a later open sees new folders.
+let foldersRequest: Promise<MediaFolder[]> | null = null;
+
+export function useMediaFolders() {
+  const [folders, setFolders] = useState<MediaFolder[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    foldersRequest ??= apiFetch("/media/folders").finally(() => {
+      foldersRequest = null;
+    });
+    foldersRequest!
+      .then((rows) => {
+        if (!cancelled) setFolders(rows);
+      })
+      // No folders is a fine fallback: pickers just show the whole library.
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  return { folders, setFolders };
+}
 
 /** The still to actually show/use for an item — a video's poster, not its file. */
 export function mediaThumb(item: MediaItem): string {

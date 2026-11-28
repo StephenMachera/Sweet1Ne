@@ -9146,3 +9146,33 @@ details.qr-card > summary { cursor: pointer; font-weight: 600; color: var(--ivor
 .gate-card label.consent { display: flex; align-items: flex-start; gap: 0.55rem; font-size: 0.78rem; letter-spacing: 0; text-transform: none; line-height: 1.45; cursor: pointer; }
 .gate-card input[type="checkbox"] { appearance: auto; width: 1rem; height: 1rem; margin-top: 0.1rem; padding: 0; flex-shrink: 0; accent-color: var(--gate-gold); }
 .gate-card .gate-legal a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+
+/* Media folders — pills over every picture picker, tiles on the Media page. */
+.mf-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0 0 0.6rem; }
+.mf-chips button { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.3rem 0.7rem; border: 1px solid var(--gold-line); border-radius: 999px; background: transparent; color: var(--ivory-dim); font: inherit; font-size: 0.76rem; letter-spacing: normal; text-transform: none; cursor: pointer; }
+.mf-chips button:hover { color: var(--ivory); border-color: var(--gold); }
+.mf-chips button.is-on { background: rgba(var(--gold-rgb, 201, 162, 74), 0.18); border-color: var(--gold); color: var(--gold); }
+.mf-chips button span { opacity: 0.7; font-size: 0.7rem; }
+.mf-folders { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(46%, 11rem), 1fr)); gap: 0.8rem; margin: 0 0 1.1rem; }
+.mf-folder { display: grid; gap: 0.5rem; padding: 0.55rem; border: 1px solid var(--gold-line); border-radius: 16px; background: var(--panel); color: var(--ivory); font: inherit; text-align: left; cursor: pointer; min-width: 0; }
+.mf-folder:hover { border-color: var(--gold); }
+.mf-folder.is-on { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold); }
+.mf-cover { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 2px; aspect-ratio: 16 / 10; overflow: hidden; border-radius: 10px; background: rgba(var(--ivory-rgb, 229, 226, 225), 0.07); color: var(--gold); }
+.mf-cover img { width: 100%; height: 100%; min-height: 0; object-fit: cover; }
+.mf-cover img:only-child { grid-area: 1 / 1 / -1 / -1; }
+.mf-cover img:first-child:nth-last-child(2), .mf-cover img:first-child:nth-last-child(2) ~ img { grid-row: 1 / -1; }
+.mf-cover img:first-child:nth-last-child(3) { grid-row: 1 / -1; }
+.mf-cover svg { grid-area: 1 / 1 / -1 / -1; place-self: center; }
+.mf-folder strong { overflow: hidden; font-size: 0.92rem; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.mf-folder em { margin-top: -0.4rem; font-size: 0.75rem; font-style: normal; color: var(--ivory-dim); }
+.mf-folder.is-new { place-content: center; justify-items: center; border-style: dashed; color: var(--gold); }
+.mf-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.6rem; margin: 0 0 0.8rem; }
+.mf-head h2 { margin: 0; font-family: var(--font-display); font-size: 1.3rem; font-weight: 500; color: var(--ivory); }
+.mf-head span { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.md-selbar select { padding: 0.4rem 0.9rem; border: 1px solid var(--gold-line); border-radius: 999px; background: var(--panel); color: var(--ivory); font: inherit; font-size: 0.85rem; }
+.md-selbar .md-selacts { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+/* On a phone the folders become one swipeable row, so the pictures stay near the top. */
+@media (max-width: 640px) {
+  .mf-folders { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 8.5rem; overflow-x: auto; padding-bottom: 0.4rem; scroll-snap-type: x proximity; }
+  .mf-folder { scroll-snap-align: start; }
+}
