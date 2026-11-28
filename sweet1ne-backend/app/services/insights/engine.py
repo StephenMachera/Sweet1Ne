@@ -266,13 +266,14 @@ def _compute(db: Session, tenant_id: uuid.UUID, now: datetime, report: RunReport
             continue
 
         try:
-            cards = rule_obj.run(ctx) or []
+            # Its own savepoint: a failed query leaves the transaction aborted,
+            # and rolling back to here clears that without throwing away the
+            # cards the earlier rules have already added in this run.
+            with db.begin_nested():
+                cards = rule_obj.run(ctx) or []
         except Exception as exc:        # one broken rule must not stop the rest
             log.exception("insight rule %s failed for tenant %s", rule_obj.key, tenant_id)
             report.rules_failed[rule_obj.key] = f"{type(exc).__name__}: {exc}"
-            # A failed query leaves the transaction aborted, which would make
-            # every rule after this one fail with it. Clear it.
-            db.rollback()
             continue
 
         report.rules_run.append(rule_obj.key)

@@ -265,13 +265,11 @@ def read_insights(
         card = _shape_card(row, now, decision, branch_lookup)
         (hidden if (until is not None and until > now) else visible).append(card)
 
-    # An empty page means one of two quite different things, and the wording
-    # the client sees should say which. Only worth a query when it is empty.
-    not_enough_data, orders_seen = False, None
-    if not visible:
-        since = now - timedelta(days=int(settings["window_days"]))
-        orders_seen = engine.orders_in_window(db, staff.tenant_id, since, now)
-        not_enough_data = orders_seen < settings["min_orders_to_trust"]
+    # Shown at the top of the page. An empty page also means one of two quite
+    # different things, and the wording should say which.
+    since = now - timedelta(days=int(settings["window_days"]))
+    orders_seen = engine.orders_in_window(db, staff.tenant_id, since, now)
+    not_enough_data = not visible and orders_seen < settings["min_orders_to_trust"]
 
     shown = int(limit or settings["cards_shown"])
     return {
@@ -378,13 +376,16 @@ def leave_feedback(
     # The card has to exist and be one this person is allowed to see, or a
     # fingerprint could be used to leave feedback on another client's data.
     allowed_rules = rule_keys_for(audiences_for(staff))
-    insight = db.execute(
-        select(Insight).where(
-            Insight.tenant_id == staff.tenant_id,
-            Insight.fingerprint == payload.fingerprint,
-            Insight.rule_key.in_(allowed_rules),
-        )
-    ).scalar_one_or_none()
+    conditions = [
+        Insight.tenant_id == staff.tenant_id,
+        Insight.fingerprint == payload.fingerprint,
+        Insight.rule_key.in_(allowed_rules),
+    ]
+    if staff.branch_id is not None:
+        # A decision hides the card for everyone, so branch staff can only
+        # make one about cards they are shown.
+        conditions.append(or_(Insight.branch_id.is_(None), Insight.branch_id == staff.branch_id))
+    insight = db.execute(select(Insight).where(*conditions)).scalar_one_or_none()
     if insight is None:
         raise HTTPException(status_code=404, detail="No such insight.")
 

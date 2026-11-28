@@ -175,7 +175,7 @@ def seed(db, tenant_id, rng: random.Random) -> None:
     today = now.astimezone(LONDON).date()
 
     # ---- branches and tables ------------------------------------------------
-    real_branches = list(db.execute(select(Branch).where(Branch.tenant_id == tenant_id, Branch.name != DEMO_BRANCH).order_by(Branch.created_at)).scalars())
+    real_branches = list(db.execute(select(Branch).where(Branch.tenant_id == tenant_id, Branch.name != DEMO_BRANCH).order_by(Branch.created_at, Branch.name)).scalars())
     if not real_branches:
         raise SystemExit("This tenant has no branch to attach the data to.")
     main_branch = real_branches[0]
@@ -213,6 +213,8 @@ def seed(db, tenant_id, rng: random.Random) -> None:
         .join(SubCategory, SubCategory.id == MenuItem.sub_category_id)
         .join(MainCategory, MainCategory.id == SubCategory.main_category_id)
         .where(MainCategory.tenant_id == tenant_id)
+        # A fixed order, so the same random seed gives the same data every time.
+        .order_by(MainCategory.sort_order, MainCategory.name, SubCategory.name, MenuItem.title)
     ).all()
     if len(menu_rows) < 20:
         raise SystemExit("The menu is too small to make believable orders from.")

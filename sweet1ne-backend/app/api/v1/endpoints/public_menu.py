@@ -27,7 +27,7 @@ from app.core.utils import normalise_email
 from app.models.newsletter_subscriber import NewsletterSubscriber
 from app.services.email.client import send_email
 from app.services.email.templates import newsletter_welcome
-from app.schemas.guest import ScanIn, ScanOut, TrackIn
+from app.schemas.guest import ScanIn, ScanOut, SessionIn, SessionOut, TrackIn
 
 
 from app.schemas.main_menu_category import MainCategoryOut
@@ -215,6 +215,70 @@ def record_dish_event(
     db.commit()
 
 
+def _open_session(
+    db: Session, tenant_id: uuid.UUID, table: Table, profile_id: uuid.UUID, device_id: str, now: datetime
+) -> GuestSession:
+    """This visit: the one still running, otherwise a new one. Does not commit."""
+    session = db.execute(
+        select(GuestSession)
+        .where(
+            GuestSession.profile_id == profile_id,
+            GuestSession.device_id == device_id,
+            GuestSession.branch_id == table.branch_id,
+        )
+        .order_by(GuestSession.last_active_at.desc())
+        .limit(1)
+    ).scalar_one_or_none()
+
+    if session is not None and now - session.last_active_at < SESSION_TIMEOUT:
+        session.last_active_at = now
+        if session.table_id != table.id:
+            session.table_id = table.id
+    else:
+        session = GuestSession(
+            tenant_id=tenant_id, branch_id=table.branch_id, profile_id=profile_id,
+            table_id=table.id, device_id=device_id, started_at=now, last_active_at=now,
+        )
+        db.add(session)
+        db.flush()
+    return session
+
+
+@router.post("/session", response_model=SessionOut)
+def resume_session(payload: SessionIn, db: Session = Depends(get_db)):
+    """A guest who has already left their email is back. The email step is only
+    shown once per device, so without this their later visits would never be
+    counted against them."""
+    table = resolve_branch_from_qr(str(payload.qr_token), db)
+    tenant_id = db.get(Branch, table.branch_id).tenant_id
+    now = datetime.now(timezone.utc)
+
+    profile_id = db.execute(
+        select(GuestSession.profile_id)
+        .where(GuestSession.tenant_id == tenant_id, GuestSession.device_id == payload.device_id)
+        .order_by(GuestSession.last_active_at.desc())
+        .limit(1)
+    ).scalar_one_or_none()
+    if profile_id is None:
+        return SessionOut(session_id=None)
+
+    db.get(GuestProfile, profile_id).last_seen_at = now
+    # First time at this branch: tie its visit count to the same person.
+    db.execute(
+        update(GuestVisit)
+        .where(
+            GuestVisit.tenant_id == tenant_id,
+            GuestVisit.branch_id == table.branch_id,
+            GuestVisit.guest_id == payload.device_id,
+            GuestVisit.profile_id.is_(None),
+        )
+        .values(profile_id=profile_id)
+    )
+    session = _open_session(db, tenant_id, table, profile_id, payload.device_id, now)
+    db.commit()
+    return SessionOut(session_id=session.id)
+
+
 @router.post("/scan", response_model=ScanOut)
 def scan(payload: ScanIn, background: BackgroundTasks, db: Session = Depends(get_db)):
     """A guest passed the email step on a table's QR menu. Public: guests have
@@ -302,28 +366,7 @@ def scan(payload: ScanIn, background: BackgroundTasks, db: Session = Depends(get
     if visit is not None:
         visit.profile_id = profile.id
 
-    # Session: reuse a recent one, otherwise start a new one.
-    session = db.execute(
-        select(GuestSession)
-        .where(
-            GuestSession.profile_id == profile.id,
-            GuestSession.device_id == payload.device_id,
-            GuestSession.branch_id == branch.id,
-        )
-        .order_by(GuestSession.last_active_at.desc())
-        .limit(1)
-    ).scalar_one_or_none()
-
-    if session is not None and now - session.last_active_at < SESSION_TIMEOUT:
-        session.last_active_at = now
-        if session.table_id != table.id:
-            session.table_id = table.id
-    else:
-        session = GuestSession(
-            tenant_id=tenant_id, branch_id=branch.id, profile_id=profile.id,
-            table_id=table.id, device_id=payload.device_id, started_at=now, last_active_at=now,
-        )
-        db.add(session)
+    session = _open_session(db, tenant_id, table, profile.id, payload.device_id, now)
 
     db.commit()
 

@@ -2,6 +2,7 @@ from statistics import median
 
 from sqlalchemy import func, select
 
+from app.models.branch import Branch
 from app.models.guest_activity import GuestActivity            
 from app.models.guest_profile import GuestProfile              
 from app.models.guest_session import GuestSession              
@@ -170,7 +171,7 @@ def _repair_funnel(counts: dict) -> tuple[dict, bool]:
 
     Returns the repaired counts and whether anything had to be changed.
     """
-    keys = [key for key, _verb, _noun in FUNNEL_STEPS]
+    keys = [key for key, _verb, _noun in FUNNEL_STEPS if key in counts]
     fixed = dict(counts)
     repaired = False
     running = 0
@@ -193,6 +194,9 @@ def _repair_funnel(counts: dict) -> tuple[dict, bool]:
 def funnel_drop(ctx: Context) -> list[Card]:
     """The biggest fall between one step of the QR journey and the next.
 
+    "Placed an order" only counts for tables where a guest can order from the
+    phone. Where a waiter takes the order, the journey ends at the basket.
+
     The steps are not strictly nested: a tracking event can be lost if the
     guest goes offline or closes the page mid-send, so a later step can
     occasionally come out larger than an earlier one. Those are skipped rather
@@ -207,38 +211,56 @@ def funnel_drop(ctx: Context) -> list[Card]:
     cards: list[Card] = []
 
     for branch_id in ctx.branch_ids:
-        session_ids = select(GuestSession.id).where(*_session_scope(ctx, branch_id))
+        branch = ctx.db.get(Branch, branch_id)
+        branch_mode = (branch.settings or {}).get("order_mode", "waiter")
+        phone_tables = select(Table.id).where(
+            Table.branch_id == branch_id,
+            func.coalesce(Table.order_mode, branch_mode) == "app",
+        )
 
-        visits = ctx.db.execute(
-            select(func.count()).select_from(session_ids.subquery())
-        ).scalar_one()
+        # Plain joins from the sessions outwards, so the database can use the
+        # session_id index however many events there are.
+        def sessions_with(which, activity_filter=None) -> int:
+            statement = select(func.count(func.distinct(GuestSession.id))).where(*which)
+            if activity_filter is not None:
+                statement = statement.join(
+                    GuestActivity, GuestActivity.session_id == GuestSession.id
+                ).where(activity_filter)
+            return ctx.db.execute(statement).scalar_one()
+
+        which = [
+            *_session_scope(ctx, branch_id),
+            GuestSession.table_id.in_(ctx.db.execute(phone_tables).scalars().all()),
+        ]
+        steps = FUNNEL_STEPS
+        visits = sessions_with(which)
+        if visits < min_visits:
+            # Not enough phone-ordering visits to judge ordering, so look at
+            # everyone, up to the basket.
+            which = _session_scope(ctx, branch_id)
+            steps = FUNNEL_STEPS[:-1]
+            visits = sessions_with(which)
         if visits < min_visits:
             continue
 
-        def sessions_with(*conditions) -> int:
-            return ctx.db.execute(
-                select(func.count(func.distinct(GuestActivity.session_id)))
-                .where(GuestActivity.session_id.in_(session_ids), *conditions)
-            ).scalar_one()
-
         counts = {
             "visits": visits,
-            "viewed": sessions_with(GuestActivity.type.in_(["page_view", "item_view"])),
-            "added": sessions_with(GuestActivity.type == "add_to_basket"),
-            "ordered": ctx.db.execute(
-                select(func.count(func.distinct(Order.session_id))).where(
-                    Order.session_id.in_(session_ids),
-                    Order.status != OrderStatus.cancelled,
-                )
-            ).scalar_one(),
+            "viewed": sessions_with(which, GuestActivity.type.in_(["page_view", "item_view"])),
+            "added": sessions_with(which, GuestActivity.type == "add_to_basket"),
         }
+        if len(steps) == len(FUNNEL_STEPS):
+            counts["ordered"] = ctx.db.execute(
+                select(func.count(func.distinct(GuestSession.id)))
+                .join(Order, Order.session_id == GuestSession.id)
+                .where(*which, Order.status != OrderStatus.cancelled)
+            ).scalar_one()
 
         raw_counts = dict(counts)
         counts, repaired = _repair_funnel(counts)
 
         worst = None
         for (from_key, _fv, from_text), (to_key, _tv, to_text) in zip(
-            FUNNEL_STEPS, FUNNEL_STEPS[1:]
+            steps, steps[1:]
         ):
             before, after = counts[from_key], counts[to_key]
             if before <= 0:
@@ -254,7 +276,7 @@ def funnel_drop(ctx: Context) -> list[Card]:
             continue
 
         where = f" at {names[branch_id]}" if many_branches and branch_id in names else ""
-        journey = " → ".join(f"{counts[k]} {t}" for k, _verb, t in FUNNEL_STEPS)
+        journey = " → ".join(f"{counts[k]} {t}" for k, _verb, t in steps)
 
         cards.append(Card(
             subject_parts=("funnel",),      # one ongoing card per branch
@@ -461,7 +483,7 @@ def table_underused(ctx: Context) -> list[Card]:
         # those are the whole point, and they never appear in guest_sessions.
         table_rows = ctx.db.execute(
             select(Table.id, Table.number)
-            .where(Table.branch_id == branch_id, Table.number > 0)
+            .where(Table.branch_id == branch_id, Table.number > 0, Table.is_active.is_(True))
         ).all()
         if len(table_rows) < min_tables:
             continue

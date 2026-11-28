@@ -18,6 +18,16 @@ class ScanOut(BaseModel):
     is_returning: bool
 
 
+class SessionIn(BaseModel):
+    device_id: str = Field(min_length=8, max_length=100)
+    qr_token: uuid.UUID
+
+
+class SessionOut(BaseModel):
+    # Null when this device has never left an email.
+    session_id: uuid.UUID | None
+
+
 class TrackEventIn(BaseModel):
     type: Literal["page_view", "item_view", "add_to_basket", "search", "cta_click"]
     path: str | None = None

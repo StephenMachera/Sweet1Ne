@@ -12,7 +12,7 @@ If the branches ever run different menus, these need splitting per branch.
 """
 from datetime import timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import String, cast, func, select
 
 from app.models.guest_activity import GuestActivity            # ADJUST
 from app.models.main_menu_category import MainCategory         # ADJUST
@@ -45,7 +45,8 @@ CURRENCY = "\u00a3"
 
 
 def _tenant_menu_items(ctx: Context) -> dict:
-    """Every menu item belonging to this client: id -> title.
+    """Every dish currently on this client's menu: id -> title. A dish that has
+    been switched off is left out: advice about it would be old news.
 
     A menu item has no tenant of its own, so this goes
     MenuItem -> SubCategory -> MainCategory, the same walk report.py uses.
@@ -54,7 +55,7 @@ def _tenant_menu_items(ctx: Context) -> dict:
         select(MenuItem.id, MenuItem.title)
         .join(SubCategory, SubCategory.id == MenuItem.sub_category_id)
         .join(MainCategory, MainCategory.id == SubCategory.main_category_id)
-        .where(MainCategory.tenant_id == ctx.tenant_id)
+        .where(MainCategory.tenant_id == ctx.tenant_id, MenuItem.is_available.is_(True))
     ).all()
     return {item_id: title for item_id, title in rows}
 
@@ -98,7 +99,9 @@ def menu_gap_search(ctx: Context) -> list[Card]:
         select(
             term.label("term"),
             func.count(GuestActivity.id).label("searches"),
-            func.count(func.distinct(GuestActivity.session_id)).label("people"),
+            func.count(func.distinct(
+                func.coalesce(cast(GuestActivity.session_id, String), GuestActivity.device_id)
+            )).label("people"),
         )
         .where(
             *_activity_scope(ctx, "search", ctx.since, ctx.now),
@@ -126,7 +129,8 @@ def menu_gap_search(ctx: Context) -> list[Card]:
                 f"on the menu."
             ),
             detail=(
-                f"From {people} separate visits in the last {window_days} days. "
+                (f"From {people} separate visits" if people else "Searched")
+                + f" in the last {window_days} days. "
                 f"These are guests who wanted to order something and could not."
                 + also
             ),
@@ -190,7 +194,7 @@ def viewed_not_added(ctx: Context) -> list[Card]:
 
     candidates = []
     for item_id, view_count in views.items():
-        if view_count < min_views:
+        if item_id not in titles or view_count < min_views:
             continue
         add_count = adds.get(item_id, 0)
         add_rate = add_count / view_count
@@ -198,7 +202,7 @@ def viewed_not_added(ctx: Context) -> list[Card]:
             continue
         candidates.append({
             "menu_item_id": str(item_id),
-            "title": titles.get(item_id, "A dish"),
+            "title": titles[item_id],
             "views": view_count,
             "adds": add_count,
             "add_rate": round(add_rate, 4),
@@ -279,6 +283,7 @@ def high_volume_low_revenue(ctx: Context) -> list[Card]:
                     MainCategory.name.label("category"),
                     MenuItem.id.label("item_id"),
                     MenuItem.title.label("title"),
+                    MenuItem.is_available.label("on_menu"),
                     func.coalesce(func.sum(OrderItem.quantity), 0).label("units"),
                     func.coalesce(func.sum(OrderItem.total_price), 0).label("revenue"),
                 )
@@ -290,7 +295,7 @@ def high_volume_low_revenue(ctx: Context) -> list[Card]:
                 ctx,
             ),
             ctx.since, ctx.now,
-        ).group_by("category_id", "category", "item_id", "title")
+        ).group_by("category_id", "category", "item_id", "title", "on_menu")
     ).all()
 
     # Totals per category, because that is what each item is measured against.
@@ -305,7 +310,7 @@ def high_volume_low_revenue(ctx: Context) -> list[Card]:
     candidates = []
     for row in rows:
         units, revenue = int(row.units), float(row.revenue)
-        if units < min_units:
+        if units < min_units or not row.on_menu:
             continue
         # A category of one: the item is 100% of both shares, so the gap is
         # always zero and there is nothing to compare it with.
@@ -399,7 +404,7 @@ def high_volume_low_revenue(ctx: Context) -> list[Card]:
     audiences=(AUDIENCE_DIRECTOR, AUDIENCE_MANAGER),
     requires=(SOURCE_ORDERS,),
     settings=("fading_item_min_drop_percent", "fading_item_min_baseline_units",
-              "window_days"),
+              "dead_item_days", "window_days"),
     decays=True,        # a change, so it fades once it is old news
 )
 def fading_item(ctx: Context) -> list[Card]:
@@ -411,6 +416,9 @@ def fading_item(ctx: Context) -> list[Card]:
     min_drop = ctx.setting("fading_item_min_drop_percent") / 100.0
     min_baseline = int(ctx.setting("fading_item_min_baseline_units"))
     window_days = int(ctx.setting("window_days"))
+    # Nothing at all in a window this long is the dead-dish card's job. Saying
+    # both would repeat it and crowd out the dishes that are only slipping.
+    nothing_means_dead = window_days >= int(ctx.setting("dead_item_days"))
 
     def units_between(since, until) -> dict:
         rows = ctx.db.execute(
@@ -439,11 +447,14 @@ def fading_item(ctx: Context) -> list[Card]:
     was_total = sum(u for _t, u in was_units.values())
     menu_change = ((now_total - was_total) / was_total) if was_total else 0.0
 
+    on_menu = _tenant_menu_items(ctx)
     candidates = []
     for item_id, (title, before) in was_units.items():
-        if before < min_baseline:
-            continue                        # never sold enough to fall from
+        if item_id not in on_menu or before < min_baseline:
+            continue                        # gone, or never sold enough to fall from
         after = now_units.get(item_id, (title, 0))[1]
+        if after == 0 and nothing_means_dead:
+            continue
         drop = (before - after) / before
         if drop < min_drop:
             continue
