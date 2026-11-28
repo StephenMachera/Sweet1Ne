@@ -9,7 +9,7 @@
 import { use, useEffect, useMemo, useRef, useState } from "react";
 import { ScrollRow } from "@/components/ui/scroll-row";
 import { useSearchParams } from "next/navigation";
-import { trackQrEvent } from "@/lib/track";
+import { stopTracking, trackQrEvent } from "@/lib/track";
 import {
   Check,
   ChefHat,
@@ -138,6 +138,19 @@ function timeRange(createdAt: string, minMinutes: number, maxMinutes: number) {
   return `${fmt(from)} – ${fmt(to)}`;
 }
 
+/** Starts (or carries on) this guest's visit and keeps its id for the order
+ *  and the menu activity. Failing is harmless: the visit just isn't linked. */
+function resumeSession(qrToken: string, guestId: string) {
+  publicFetch("/public/menu/session", {
+    method: "POST",
+    body: JSON.stringify({ qr_token: qrToken, device_id: guestId }),
+  })
+    .then((res: { session_id: string | null }) => {
+      if (res.session_id) window.sessionStorage.setItem("sweet1ne_session_id", res.session_id);
+    })
+    .catch(() => {});
+}
+
 export default function GuestOrderPage({
   params,
 }: {
@@ -154,6 +167,8 @@ export default function GuestOrderPage({
   // gate the admin can't actually click through would just block the
   // preview forever. Skip it regardless of this browser's own history.
   const skipSignInPreview = searchParams.get("preview") === "admin";
+  // Either way it's staff looking, so nothing is counted as a guest.
+  const isStaffPreview = forceSignInPreview || skipSignInPreview;
   const { theme, toggle, ready } = useGuestTheme();
 
   const [context, setContext] = useState<TableContext | null>(null);
@@ -201,7 +216,8 @@ export default function GuestOrderPage({
       return;
     }
 
-    const guestId = getGuestId();
+    if (isStaffPreview) stopTracking();
+    const guestId = isStaffPreview ? null : getGuestId();
     Promise.all([
       publicFetch(`/public/menu/table/${qrToken}${guestId ? `?guest_id=${guestId}` : ""}`),
       publicFetch(`/public/menu/main-categories?qr_token=${qrToken}`),
@@ -225,12 +241,15 @@ export default function GuestOrderPage({
         // guest isn't asked again at a different table another time.
         const alreadyAsked = window.localStorage.getItem("sweet1ne_signin_seen") === "1";
         if (!skipSignInPreview && (forceSignInPreview || !alreadyAsked)) setShowSignIn(true);
+        // Someone who already left their email: count this visit as theirs.
+        // After the menu load above, which is what records the visit itself.
+        if (alreadyAsked && guestId) resumeSession(qrToken, guestId);
       })
       .catch(() =>
         setError("We couldn't load this menu. Please scan the code again or ask a member of staff.")
       )
       .finally(() => setLoading(false));
-  }, [qrToken, forceSignInPreview, skipSignInPreview]);
+  }, [qrToken, forceSignInPreview, skipSignInPreview, isStaffPreview]);
 
   useEffect(() => {
     if (!qrToken) return;
@@ -349,7 +368,7 @@ export default function GuestOrderPage({
     const wasEmpty = !(cart[itemId] > 0);
     setCart((prev) => ({ ...prev, [itemId]: Math.max(0, (prev[itemId] ?? 0) + delta) }));
     if (delta > 0) trackQrEvent(qrToken, { type: "add_to_basket", menu_item_id: itemId });
-    if (delta > 0 && wasEmpty) {
+    if (delta > 0 && wasEmpty && !isStaffPreview) {
       publicFetch(`/public/menu/events?qr_token=${qrToken}`, {
         method: "POST",
         body: JSON.stringify({ menu_item_id: itemId, event_type: "dish_add" }),
@@ -361,6 +380,7 @@ export default function GuestOrderPage({
     setDetailItem(item);
     setDetailIndex(0);
     trackQrEvent(qrToken, { type: "item_view", menu_item_id: item.id });
+    if (isStaffPreview) return;
     publicFetch(`/public/menu/events?qr_token=${qrToken}`, {
       method: "POST",
       body: JSON.stringify({ menu_item_id: item.id, event_type: "dish_view" }),
@@ -423,6 +443,8 @@ export default function GuestOrderPage({
   function dismissSignIn() {
     window.localStorage.setItem("sweet1ne_signin_seen", "1");
     setShowSignIn(false);
+    // The first menu view went out before there was a visit to tie it to.
+    trackQrEvent(qrToken, { type: "page_view", path: "/order" });
   }
 
   async function cancelOrder() {

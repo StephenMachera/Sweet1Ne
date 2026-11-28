@@ -35,11 +35,11 @@ export function InsightsSettings({ onWorkOut, working }: { onWorkOut: () => void
   const [tick, setTick] = useState(0);
   const res = useJson<Res>(`/insights/settings?_=${tick}`);
 
+  // The form is not keyed on `tick`: a remount would wipe the "saved" message.
   return (
     <Body res={res}>
       {(data) => (
         <Form
-          key={tick}
           data={data}
           onSaved={() => setTick((t) => t + 1)}
           onWorkOut={onWorkOut}
@@ -180,7 +180,9 @@ function Form({
                       <p>{s.help}</p>
                       <div className="in-setting-meta">
                         <span>
-                          Default {s.default} · between {s.minimum} and {s.maximum}
+                          {s.unit === "switch"
+                            ? `Default ${s.default ? "on" : "off"}`
+                            : `Default ${s.default} · between ${s.minimum} and ${s.maximum}`}
                         </span>
                         <span className={`in-pill is-small${changed ? " is-fair" : ""}`}>{changed ? "Changed" : "Default"}</span>
                         {s.is_changed && (
@@ -191,6 +193,17 @@ function Form({
                       </div>
                     </div>
                     <div className="in-setting-input">
+                      {s.unit === "switch" ? (
+                        <button
+                          id={`s-${s.key}`}
+                          type="button"
+                          role="switch"
+                          aria-checked={Number(shown) === 1}
+                          className={`admin-toggle${Number(shown) === 1 ? " is-on" : ""}`}
+                          onClick={() => setEdits((prev) => ({ ...prev, [s.key]: Number(shown) === 1 ? "0" : "1" }))}
+                        />
+                      ) : (
+                      <>
                       <input
                         id={`s-${s.key}`}
                         type="number"
@@ -203,6 +216,8 @@ function Form({
                         onChange={(e) => setEdits((prev) => ({ ...prev, [s.key]: e.target.value }))}
                       />
                       <span>{UNITS[s.unit] ?? ""}</span>
+                      </>
+                      )}
                     </div>
                   </div>
                 );

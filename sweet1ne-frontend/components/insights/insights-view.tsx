@@ -6,6 +6,7 @@ import { apiFetch } from "@/lib/api";
 import { Body, Empty, Table, useJson } from "@/components/reports/report-kit";
 import { ScrollRow } from "@/components/ui/scroll-row";
 import { InsightsSettings } from "@/components/insights/insights-settings";
+import { figuresOf } from "@/lib/insight-figures";
 
 type Card = {
   fingerprint: string;
@@ -58,42 +59,6 @@ const STATE_LABEL: Record<string, string> = {
   quiet: "Quiet lately",
   connected: "Connected",
 };
-
-// Evidence comes straight from the rule as a loose object, so the figures strip
-// is built from whichever plain values are in it. Settings-like keys (window,
-// thresholds) are left out: they explain the rule, they aren't the finding.
-const SKIP_KEYS = /(^|_)(window|threshold|min|max|compared)(_|$)|^(id|source)$/;
-
-function humanise(key: string): string {
-  const s = key.replace(/_/g, " ").replace(/\bpercent\b/, "%").trim();
-  return s.charAt(0).toUpperCase() + s.slice(1);
-}
-
-function formatValue(key: string, v: number | string | boolean): string {
-  if (typeof v === "number") {
-    if (/(rate|share|percent|pct)/.test(key) && Math.abs(v) <= 1) return `${Math.round(v * 1000) / 10}%`;
-    if (/(revenue|price|spend|value|average)/.test(key)) return `£${v.toLocaleString("en-GB", { maximumFractionDigits: 2 })}`;
-    return v.toLocaleString("en-GB", { maximumFractionDigits: 2 });
-  }
-  return String(v);
-}
-
-export function figuresOf(evidence: Record<string, unknown>): { label: string; value: string }[] {
-  const out: { label: string; value: string }[] = [];
-  const walk = (obj: Record<string, unknown>, prefix = "") => {
-    for (const [key, v] of Object.entries(obj)) {
-      if (out.length >= 4) return;
-      if (SKIP_KEYS.test(key)) continue;
-      if (typeof v === "number" || typeof v === "string" || typeof v === "boolean") {
-        out.push({ label: humanise(prefix ? `${prefix} ${key}` : key), value: formatValue(key, v) });
-      } else if (v && !Array.isArray(v) && typeof v === "object" && !prefix) {
-        walk(v as Record<string, unknown>, key);
-      }
-    }
-  };
-  walk(evidence);
-  return out;
-}
 
 function ageOf(days: number): string {
   if (days <= 0) return "new today";
