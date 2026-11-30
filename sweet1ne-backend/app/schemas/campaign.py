@@ -1,7 +1,7 @@
 import uuid
 from typing import Any
 from datetime import datetime
-from pydantic import  BaseModel, ConfigDict, EmailStr
+from pydantic import  BaseModel, ConfigDict, EmailStr, Field
 
 
 class CampaignIn(BaseModel):
@@ -39,6 +39,20 @@ class CampaignOut(BaseModel):
     failed_count: int
     created_at: datetime
     updated_at: datetime
+
+
+class SendIn(BaseModel):
+    # People picked by hand on the send screen. Leave the body out to send to
+    # the campaign's audience instead. An empty list is refused rather than
+    # read as "everyone".
+    subscriber_ids: list[uuid.UUID] | None = Field(default=None, min_length=1, max_length=50000)
+
+
+class RecipientOut(BaseModel):
+    id: uuid.UUID
+    email: str
+    source: str
+    in_audience: bool
 
 
 class TestSendIn(BaseModel):

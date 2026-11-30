@@ -10,6 +10,7 @@ import { EmojiField } from "@/components/ui/emoji-field";
 import { BANNER_POSITIONS } from "@/lib/promotion-blocks";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { OrderDialog } from "@/components/orders/order-dialog";
+import { RecipientPicker } from "@/components/campaigns/marketing/recipient-picker";
 import { ScrollRow } from "@/components/ui/scroll-row";
 import { AdminLoading } from "@/components/admin/admin-loading";
 
@@ -50,6 +51,8 @@ const AUDIENCE_LABELS: Record<string, string> = {
   booking: "Bookings",
   quiet: "Away 50 days",
   regular: "4+ visits",
+  // Set by the server when people were ticked by hand; not an audience to choose.
+  picked: "Picked people",
 };
 
 // A draggable size instead of three fixed steps — old campaigns still carry
@@ -610,7 +613,8 @@ function CampaignCard({
       {campaign.map_id && <code>{campaign.map_id}</code>}
       <p className="mk-card-aud">
         <Users size={14} />
-        {audienceCount ?? "—"} · {AUDIENCE_LABELS[campaign.audience] ?? campaign.audience}
+        {campaign.audience === "picked" ? campaign.sent_count : (audienceCount ?? "—")} ·{" "}
+        {AUDIENCE_LABELS[campaign.audience] ?? campaign.audience}
       </p>
       {sent && (
         <p className="mk-card-sent">
@@ -821,6 +825,8 @@ function CampaignEditor({
   // matching the reference build's single send-layer rather than two
   // separate dialogs a marketer has to piece together in their head.
   const [sendPanelOpen, setSendPanelOpen] = useState(false);
+  // The panel's two steps: read the letter, then tick who gets it.
+  const [sendStep, setSendStep] = useState<"letter" | "people">("letter");
   const [previewHtml, setPreviewHtml] = useState<string | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
@@ -966,13 +972,14 @@ function CampaignEditor({
     }
   }
 
-  async function confirmSend() {
+  async function confirmSend(subscriberIds: string[]) {
     setSending(true);
     setError(null);
     try {
       await persist();
       const updated = await apiFetch(`/campaigns/${id}/send`, {
         method: "POST",
+        body: JSON.stringify({ subscriber_ids: subscriberIds }),
       });
       setCampaign(updated);
       onSaved(updated);
@@ -1137,7 +1144,7 @@ function CampaignEditor({
               role="radiogroup"
               aria-label="Audience"
             >
-              {Object.entries(AUDIENCE_LABELS).map(([value, label]) => (
+              {Object.entries(AUDIENCE_LABELS).filter(([value]) => value !== "picked").map(([value, label]) => (
                 <label key={value} className="admin-chip">
                   <input
                     type="radio"
@@ -1213,6 +1220,8 @@ function CampaignEditor({
                       type="button"
                       className="admin-book"
                       onClick={() => {
+                        setSendStep("letter");
+                        setError(null);
                         setSendPanelOpen(true);
                         loadPreviewHtml();
                       }}
@@ -1231,7 +1240,21 @@ function CampaignEditor({
 
           {/* Send this letter — one panel for reviewing the real HTML and
               sending it, so the test is of exactly what will go out. */}
-          <OrderDialog open={sendPanelOpen} onOpenChange={setSendPanelOpen} title="Send this letter">
+          <OrderDialog
+            open={sendPanelOpen}
+            onOpenChange={setSendPanelOpen}
+            title={sendStep === "people" ? "Choose who gets it" : "Send this letter"}
+          >
+            {sendStep === "people" ? (
+              <RecipientPicker
+                audience={audience}
+                audienceLabel={AUDIENCE_LABELS[audience] ?? audience}
+                sending={sending}
+                error={error}
+                onBack={() => setSendStep("letter")}
+                onSend={confirmSend}
+              />
+            ) : (
             <div className="mk-send">
               <div className="mk-send-letter">
                 {previewLoading ? (
@@ -1286,15 +1309,24 @@ function CampaignEditor({
                   </button>
                 </div>
 
-                <button type="button" className="admin-book mk-send-go" onClick={confirmSend} disabled={sending || blocks.length === 0}>
+                <button
+                  type="button"
+                  className="admin-book mk-send-go"
+                  onClick={() => {
+                    setError(null);
+                    setSendStep("people");
+                  }}
+                  disabled={blocks.length === 0}
+                >
                   <Send size={15} />
-                  {sending ? "Sending…" : "Send to the list"}
+                  Send to the list
                 </button>
                 <button type="button" className="ss-ghost" onClick={() => setSendPanelOpen(false)}>
                   Back to editing
                 </button>
               </div>
             </div>
+            )}
           </OrderDialog>
         </>
       )}

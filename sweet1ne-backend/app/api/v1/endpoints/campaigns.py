@@ -3,7 +3,7 @@ import uuid
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import false, func, select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -18,7 +18,14 @@ from app.models.campaign_recipient import CampaignRecipient
 from app.services.email.campaign_renderer import render_campaign
 from app.services.email.client import send_email
 
-from app.schemas.campaign import CampaignIn, CampaignOut, PreviewOut, TestSendIn
+from app.schemas.campaign import (
+    CampaignIn,
+    CampaignOut,
+    PreviewOut,
+    RecipientOut,
+    SendIn,
+    TestSendIn,
+)
 
 router = APIRouter()
 
@@ -34,6 +41,9 @@ SEND_DELAY_SECONDS = 0.12
 # email address.
 QUIET_DAYS = 50
 REGULAR_VISITS = 4
+
+# The audience recorded on a campaign that went to hand-picked people.
+PICKED = "picked"
 
 
 def _reservation_activity(db: Session, tenant_id: uuid.UUID) -> dict[str, tuple[int, datetime]]:
@@ -74,7 +84,22 @@ def _apply_audience(statement, audience: str, db: Session, tenant_id: uuid.UUID)
     emails = _audience_emails(db, tenant_id, audience)
     if emails is not None:
         return statement.where(NewsletterSubscriber.email.in_(emails))
+    if audience == PICKED:
+        # Who was picked isn't an audience that can be worked out again, so it
+        # must never fall through to "everyone".
+        return statement.where(false())
     return statement  # "active" — everyone subscribed, however they joined
+
+
+def _recipients_statement(db: Session, tenant_id, audience: str, subscriber_ids: list[uuid.UUID] | None):
+    """Who a send goes to. Opted-out people are never included, picked or not."""
+    statement = select(NewsletterSubscriber).where(
+        NewsletterSubscriber.tenant_id == tenant_id,
+        NewsletterSubscriber.is_subscribed == True,
+    )
+    if subscriber_ids is not None:
+        return statement.where(NewsletterSubscriber.id.in_(subscriber_ids))
+    return _apply_audience(statement, audience, db, tenant_id)
 
 
 
@@ -117,6 +142,32 @@ def audience_counts(
         "quiet": count("quiet"),
         "regular": count("regular"),
     }
+
+
+@router.get("/recipients", response_model=list[RecipientOut])
+def list_recipients(
+    audience: str = "active",
+    staff: CurrentStaff = Depends(require_permission("manage_marketing")),
+    db: Session = Depends(get_db),
+):
+    """Everyone who can be mailed, for picking by hand before a send. Each is
+    marked with whether the campaign's audience would include them."""
+    people = db.execute(
+        _recipients_statement(db, staff.tenant_id, "active", None).order_by(
+            NewsletterSubscriber.consented_at.desc(), NewsletterSubscriber.email
+        )
+    ).scalars().all()
+    matching = set(
+        db.execute(
+            _recipients_statement(db, staff.tenant_id, audience, None).with_only_columns(
+                NewsletterSubscriber.id
+            )
+        ).scalars()
+    )
+    return [
+        RecipientOut(id=p.id, email=p.email, source=p.source, in_audience=p.id in matching)
+        for p in people
+    ]
 
 
 @router.post("", response_model=CampaignOut)
@@ -211,7 +262,8 @@ def duplicate_campaign(
         blocks=original.blocks,
         background=original.background,
         background_animated=original.background_animated,
-        audience=original.audience,
+        # A hand-picked list belongs to the send it was picked for.
+        audience="active" if original.audience == PICKED else original.audience,
         channels=original.channels,
         map_id=original.map_id,
         status="draft",
@@ -298,7 +350,9 @@ async def send_test(
 
 
 
-async def _send_to_list(campaign_id: uuid.UUID, tenant_id: uuid.UUID) -> None:
+async def _send_to_list(
+    campaign_id: uuid.UUID, tenant_id: uuid.UUID, subscriber_ids: list[uuid.UUID] | None = None
+) -> None:
     """Sends the campaign, one recipient at a time.
 
     Runs on its own session because the request's session is closed by the
@@ -314,12 +368,7 @@ async def _send_to_list(campaign_id: uuid.UUID, tenant_id: uuid.UUID) -> None:
         if campaign is None:
             return
 
-        statement = select(NewsletterSubscriber).where(
-            NewsletterSubscriber.tenant_id == tenant_id,
-            NewsletterSubscriber.is_subscribed == True,
-        )
-        # "active" means everyone subscribed, regardless of how they joined.
-        statement = _apply_audience(statement, campaign.audience, db, tenant_id)
+        statement = _recipients_statement(db, tenant_id, campaign.audience, subscriber_ids)
 
         subscribers = db.execute(statement).scalars().all()
 
@@ -364,10 +413,10 @@ async def _send_to_list(campaign_id: uuid.UUID, tenant_id: uuid.UUID) -> None:
                 )
             )
 
-            # save progress every 20 emails so a crash doesn't lose
-            # the IDs of emails that were already sent.
-            if (sent + failed) % 20 == 0:
-                db.commit()
+            # Saved straight away: Resend reports "delivered" within seconds,
+            # and an event that arrives before its row can't be counted. It
+            # also means a crash loses no IDs of emails already sent.
+            db.commit()
 
             await asyncio.sleep(SEND_DELAY_SECONDS)
 
@@ -383,6 +432,7 @@ async def _send_to_list(campaign_id: uuid.UUID, tenant_id: uuid.UUID) -> None:
 def send_campaign(
     campaign_id: uuid.UUID,
     background: BackgroundTasks,
+    payload: SendIn | None = None,
     staff: CurrentStaff = Depends(require_permission("manage_marketing")),
     db: Session = Depends(get_db),
 ):
@@ -401,22 +451,29 @@ def send_campaign(
     if not campaign.blocks:
         raise HTTPException(status_code=400, detail="There's nothing in this campaign yet.")
 
-    recipients_stmt = select(NewsletterSubscriber).where(
-        NewsletterSubscriber.tenant_id == staff.tenant_id,
-        NewsletterSubscriber.is_subscribed == True,
-    )
-    recipients_stmt = _apply_audience(recipients_stmt, campaign.audience, db, staff.tenant_id)
-
-    recipients = db.execute(recipients_stmt).scalars().all()
+    picked = payload.subscriber_ids if payload else None
+    recipients = db.execute(
+        _recipients_statement(db, staff.tenant_id, campaign.audience, picked)
+    ).scalars().all()
 
     if not recipients:
-        raise HTTPException(status_code=400, detail="Nobody matches that audience yet.")
+        raise HTTPException(
+            status_code=400,
+            detail="None of the people you picked can be mailed."
+            if picked
+            else "Nobody matches that audience yet.",
+        )
+
+    if picked:
+        # The record should say who it went to, not the audience left selected.
+        campaign.audience = PICKED
+        picked = [r.id for r in recipients]
 
     # Marked before the work starts, so a second click can't send it twice.
     campaign.status = "sending"
     db.commit()
     db.refresh(campaign)
 
-    background.add_task(_send_to_list, campaign.id, staff.tenant_id)
+    background.add_task(_send_to_list, campaign.id, staff.tenant_id, picked)
 
     return campaign

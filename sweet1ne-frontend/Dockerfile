@@ -45,7 +45,12 @@ ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL \
     NEXT_PUBLIC_GTM_ID=$NEXT_PUBLIC_GTM_ID \
     NEXT_PUBLIC_META_PIXEL_ID=$NEXT_PUBLIC_META_PIXEL_ID \
     NEXT_TELEMETRY_DISABLED=1
-RUN pnpm build
+# The build downloads the Google Fonts. On a dropped connection Next.js fails
+# with the misleading "next/font/google queries have exactly one entry", so try
+# again twice before giving up. A real code error still fails, just later.
+RUN pnpm build \
+    || (echo "Build failed, retrying in 15s…" && sleep 15 && pnpm build) \
+    || (echo "Build failed, retrying in 45s…" && sleep 45 && pnpm build)
 
 # --- Runtime ----------------------------------------------------------
 FROM node:22-alpine AS runner

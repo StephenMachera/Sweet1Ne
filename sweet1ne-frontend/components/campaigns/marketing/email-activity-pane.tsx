@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { ChevronLeft, MailCheck, MailOpen, MousePointerClick, Send } from "lucide-react";
+import { ChevronLeft, MailCheck, MailOpen, MousePointerClick, RefreshCw, Send } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { AdminLoading } from "@/components/admin/admin-loading";
 import { ScrollRow } from "@/components/ui/scroll-row";
@@ -226,6 +226,11 @@ export function EmailActivityPane() {
             </button>
           ))}
         </ScrollRow>
+        {/* Opens and clicks arrive after the page has loaded. */}
+        <button type="button" className="admin-edit" onClick={load}>
+          <RefreshCw size={14} className="-mt-0.5 mr-1 inline" />
+          Refresh
+        </button>
       </div>
 
       {loading ? (
@@ -267,7 +272,7 @@ export function EmailActivityPane() {
                       <span className="od-name">{c.subject || c.name}</span>
                       <span className="od-by">{fmtDate(c.sent_at)}</span>
                     </td>
-                    <td className="od-muted od-hide-sm">{c.audience}</td>
+                    <td className="od-muted od-hide-sm">{c.audience === "picked" ? "Picked people" : c.audience}</td>
                     <td className="od-total">{c.sent.toLocaleString("en-GB")}</td>
                     <td className="od-rate od-hide-sm">
                       {c.delivered.toLocaleString("en-GB")}
@@ -298,6 +303,8 @@ function CampaignDetailView({ campaignId, onBack }: { campaignId: string; onBack
   const [recipientSearch, setRecipientSearch] = useState("");
   const [recipientPage, setRecipientPage] = useState(1);
   const RECIPIENT_PAGE_SIZE = 25;
+  // Bumped by Refresh to read the figures again.
+  const [tick, setTick] = useState(0);
 
   useEffect(() => {
     // The parent gives this view a key={campaignId}, so a different
@@ -310,7 +317,7 @@ function CampaignDetailView({ campaignId, onBack }: { campaignId: string; onBack
       })
       .catch((e) => setError(e instanceof Error ? e.message : "Couldn't load that campaign."))
       .finally(() => setLoading(false));
-  }, [campaignId]);
+  }, [campaignId, tick]);
 
   useEffect(() => {
     const params = new URLSearchParams({
@@ -329,16 +336,22 @@ function CampaignDetailView({ campaignId, onBack }: { campaignId: string; onBack
         setRecipients([]);
         setRecipientsTotal(0);
       });
-  }, [campaignId, recipientStatus, recipientSearch, recipientPage]);
+  }, [campaignId, recipientStatus, recipientSearch, recipientPage, tick]);
 
   if (loading) return <AdminLoading />;
 
   return (
     <>
-      <button type="button" className="mk-back" onClick={onBack}>
-        <ChevronLeft size={15} />
-        Back to email activity
-      </button>
+      <div className="mk-panehead">
+        <button type="button" className="mk-back" onClick={onBack}>
+          <ChevronLeft size={15} />
+          Back to email activity
+        </button>
+        <button type="button" className="admin-edit" onClick={() => setTick((t) => t + 1)}>
+          <RefreshCw size={14} className="-mt-0.5 mr-1 inline" />
+          Refresh
+        </button>
+      </div>
 
       {error && <p className="admin-hold mb-3 text-sm">{error}</p>}
 
@@ -347,7 +360,7 @@ function CampaignDetailView({ campaignId, onBack }: { campaignId: string; onBack
           <header className="mk-detail-head">
             <h2>{detail.subject || detail.name}</h2>
             <p>
-              {fmtDate(detail.sent_at)} · {detail.audience}
+              {fmtDate(detail.sent_at)} · {detail.audience === "picked" ? "Picked people" : detail.audience}
               <span className="mk-badge" data-status={detail.status}>
                 {detail.status}
               </span>
