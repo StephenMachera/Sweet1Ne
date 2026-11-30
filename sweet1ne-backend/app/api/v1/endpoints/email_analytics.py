@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import distinct, func, select
+from sqlalchemy import and_, case, distinct, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -17,6 +17,14 @@ from app.models.event_email import EmailEvent
 router = APIRouter()
 
 CR = CampaignRecipient
+
+# Nobody can click a link without opening the email, so a click counts as an
+# open. The open itself often goes unrecorded: it relies on a hidden image that
+# many mail apps block. Worked out here, so the stored events stay as Resend
+# sent them.
+OPENED = or_(CR.first_opened_at.is_not(None), CR.first_clicked_at.is_not(None))
+CLICK_ONLY = and_(CR.open_count == 0, CR.first_clicked_at.is_not(None))
+OPENS = case((CLICK_ONLY, 1), else_=CR.open_count)
 
 
 def _central_only(staff: CurrentStaff) -> None:
@@ -40,11 +48,11 @@ def _agg_columns() -> list:
         func.count().filter(CR.status != "failed").label("sent"),
         func.count().filter(CR.status == "failed").label("failed"),
         func.count(CR.delivered_at).label("delivered"),
-        func.count(CR.first_opened_at).label("opened"),
+        func.count().filter(OPENED).label("opened"),
         func.count(CR.first_clicked_at).label("clicked"),
         func.count(CR.bounced_at).label("bounced"),
         func.count(CR.complained_at).label("complained"),
-        func.coalesce(func.sum(CR.open_count), 0).label("total_opens"),
+        func.coalesce(func.sum(OPENS), 0).label("total_opens"),
         func.coalesce(func.sum(CR.click_count), 0).label("total_clicks"),
     ]
 
@@ -187,6 +195,14 @@ def campaign_detail(
         .order_by(day)
     ).all()
 
+    # Plus one open, on the day of the click, for each person known only by it.
+    click_day = func.date_trunc("day", CR.first_clicked_at).label("day")
+    implied = dict(
+        db.execute(
+            select(click_day, func.count()).where(*mine, CLICK_ONLY).group_by(click_day)
+        ).all()
+    )
+
     return {
         "campaign_id": str(campaign.id),
         "name": campaign.name,
@@ -205,7 +221,8 @@ def campaign_detail(
             {"link": l.link, "clicks": l.clicks, "people": l.people} for l in links
         ],
         "timeline": [
-            {"day": t.day, "opens": t.opens, "clicks": t.clicks} for t in timeline
+            {"day": t.day, "opens": t.opens + implied.get(t.day, 0), "clicks": t.clicks}
+            for t in timeline
         ],
     }
 
@@ -213,7 +230,7 @@ def campaign_detail(
 # ------------------------------------------------------------ 4. the people
 RECIPIENT_FILTERS = {
     "delivered": CR.delivered_at.is_not(None),
-    "opened": CR.first_opened_at.is_not(None),
+    "opened": OPENED,
     "clicked": CR.first_clicked_at.is_not(None),
     "bounced": CR.bounced_at.is_not(None),
     "complained": CR.complained_at.is_not(None),
@@ -264,11 +281,13 @@ def campaign_recipients(
                 "status": r.status,
                 "sent_at": r.sent_at,
                 "delivered_at": r.delivered_at,
-                "first_opened_at": r.first_opened_at,
+                "first_opened_at": min(
+                    filter(None, (r.first_opened_at, r.first_clicked_at)), default=None
+                ),
                 "first_clicked_at": r.first_clicked_at,
                 "bounced_at": r.bounced_at,
                 "complained_at": r.complained_at,
-                "open_count": r.open_count,
+                "open_count": r.open_count or int(r.first_clicked_at is not None),
                 "click_count": r.click_count,
             }
             for r in rows

@@ -76,3 +76,24 @@ def test_a_different_secret_is_refused_and_counts_nothing(director, as_staff, se
     other = "whsec_" + base64.b64encode(b"the-secret-of-another-webhook").decode()
     assert deliver(client, "email.clicked", "msg_9", secret=other).status_code == 400
     assert client.get("/api/v1/email-analytics/overview?days=7").json()["clicked"] == 0
+
+
+def test_a_click_counts_as_an_open_when_the_open_was_never_recorded(director, as_staff, sent):
+    client = as_staff(director)
+    click = {"click": {"link": "https://sweet1ne.com/menu"}}
+    assert deliver(client, "email.delivered", "msg_1").status_code == 200
+    assert deliver(client, "email.clicked", "msg_2", click).status_code == 200
+
+    base = f"/api/v1/email-analytics/campaigns/{sent.id}"
+    detail = client.get(base).json()
+    assert (detail["opened"], detail["total_opens"], detail["open_rate"]) == (1, 1, 100.0)
+    assert [(d["opens"], d["clicks"]) for d in detail["timeline"]] == [(1, 1)]
+    (person,) = client.get(f"{base}/recipients?status=opened").json()["items"]
+    assert person["open_count"] == 1
+    assert person["first_opened_at"] == person["first_clicked_at"]
+
+    # The real open arriving afterwards is the same open, not a second one.
+    assert deliver(client, "email.opened", "msg_3").status_code == 200
+    detail = client.get(base).json()
+    assert (detail["opened"], detail["total_opens"]) == (1, 1)
+    assert [(d["opens"], d["clicks"]) for d in detail["timeline"]] == [(1, 1)]
