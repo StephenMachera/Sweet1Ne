@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Copy, ImageIcon, Mail, Pencil, Plus, Send, Trash2, Users } from "lucide-react";
+import { Copy, Eye, ImageIcon, Mail, Pencil, Plus, Send, Trash2, Users } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { createClient } from "@/lib/supabase/client";
 import { useMediaLibrary, mediaThumb } from "@/lib/use-media-library";
@@ -246,6 +246,8 @@ export function CampaignsPane() {
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<Campaign | null>(null);
+  // The campaign being copied right now, so a second click can't copy it twice.
+  const [copyingId, setCopyingId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [previewDraft, setPreviewDraft] = useState<PreviewDraft | null>(null);
   const [audienceCounts, setAudienceCounts] = useState<Record<
@@ -306,6 +308,14 @@ export function CampaignsPane() {
     loadAudienceCounts();
     loadTemplates();
   }, [load, loadAudienceCounts, loadTemplates]);
+
+  // Sending happens after the request returns, so keep checking until it's done.
+  const anySending = campaigns.some((c) => c.status === "sending");
+  useEffect(() => {
+    if (!anySending) return;
+    const timer = setInterval(load, 4000);
+    return () => clearInterval(timer);
+  }, [anySending, load]);
 
   // Now purely "whichever campaign is being edited" — the old fallback to
   // campaigns[0] made sense when the composer sat permanently alongside the
@@ -386,6 +396,8 @@ export function CampaignsPane() {
   }
 
   async function duplicate(campaign: Campaign) {
+    if (copyingId) return;
+    setCopyingId(campaign.id);
     setError(null);
     try {
       const copy = await apiFetch(`/campaigns/${campaign.id}/duplicate`, {
@@ -395,6 +407,8 @@ export function CampaignsPane() {
       select(copy.id);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't duplicate that.");
+    } finally {
+      setCopyingId(null);
     }
   }
 
@@ -408,6 +422,7 @@ export function CampaignsPane() {
       if (deleting.id === activeId) {
         setEditingId(null);
         setPreviewDraft(null);
+        setSubView("campaigns");
       }
       setDeleting(null);
     } catch (err) {
@@ -462,21 +477,12 @@ export function CampaignsPane() {
                   audienceCount={audienceCounts?.[campaign.audience] ?? null}
                   onEdit={() => select(campaign.id)}
                   onDuplicate={() => duplicate(campaign)}
-                  onDelete={campaign.status === "draft" ? () => setDeleting(campaign) : undefined}
+                  copying={copyingId === campaign.id}
+                  onDelete={campaign.status !== "sending" ? () => setDeleting(campaign) : undefined}
                 />
               ))}
             </div>
           )}
-
-          <ConfirmDialog
-            open={deleting !== null}
-            title="Delete this draft?"
-            confirmLabel="Delete"
-            onCancel={() => setDeleting(null)}
-            onConfirm={confirmDelete}
-          >
-            &ldquo;{deleting?.subject || "This draft"}&rdquo; will be gone for good.
-          </ConfirmDialog>
         </>
       )}
 
@@ -495,6 +501,9 @@ export function CampaignsPane() {
                 setSubView("campaigns");
               }}
               onDraftChange={setPreviewDraft}
+              onReuse={duplicate}
+              copying={copyingId === activeId}
+              onDelete={setDeleting}
               onSaved={(updated) => {
                 setCampaigns((prev) =>
                   prev.map((c) => (c.id === updated.id ? updated : c)),
@@ -576,6 +585,19 @@ export function CampaignsPane() {
             </button>
           </div>
         ))}
+
+      <ConfirmDialog
+        open={deleting !== null}
+        title={deleting?.status === "draft" ? "Delete this draft?" : "Delete this campaign?"}
+        confirmLabel="Delete"
+        onCancel={() => setDeleting(null)}
+        onConfirm={confirmDelete}
+      >
+        &ldquo;{deleting?.subject || "This draft"}&rdquo;{" "}
+        {deleting?.status === "draft"
+          ? "will be gone for good."
+          : "will leave your campaign list for good. Its results (who received, opened and clicked it) stay in Email activity."}
+      </ConfirmDialog>
     </>
   );
 }
@@ -585,16 +607,18 @@ function CampaignCard({
   audienceCount,
   onEdit,
   onDuplicate,
+  copying,
   onDelete,
 }: {
   campaign: Campaign;
   audienceCount: number | null;
   onEdit: () => void;
   onDuplicate: () => void;
-  /** Only drafts can be deleted — a sent campaign is the record of what
-   *  actually went to customers. */
+  copying: boolean;
+  /** Left out while the campaign is still being sent. */
   onDelete?: () => void;
 }) {
+  const draft = campaign.status === "draft";
   const sent = campaign.status === "sent";
   const when = sent && campaign.sent_at ? campaign.sent_at : campaign.updated_at;
 
@@ -624,15 +648,29 @@ function CampaignCard({
         </p>
       )}
       <footer onClick={(e) => e.stopPropagation()}>
-        <button type="button" className="mk-card-main" onClick={onEdit}>
-          <Pencil size={14} />
-          {campaign.status === "draft" ? "Edit" : "View"}
-        </button>
-        <button type="button" onClick={onDuplicate} aria-label="Duplicate" title="Duplicate">
-          <Copy size={15} />
-        </button>
+        {draft ? (
+          <>
+            <button type="button" className="mk-card-main" onClick={onEdit}>
+              <Pencil size={14} />
+              Edit
+            </button>
+            <button type="button" onClick={onDuplicate} disabled={copying} aria-label="Duplicate" title="Duplicate">
+              <Copy size={15} />
+            </button>
+          </>
+        ) : (
+          <>
+            <button type="button" className="mk-card-main" onClick={onDuplicate} disabled={copying}>
+              <Pencil size={14} />
+              {copying ? "Copying…" : "Edit & reuse"}
+            </button>
+            <button type="button" onClick={onEdit} aria-label="View" title="View">
+              <Eye size={15} />
+            </button>
+          </>
+        )}
         {onDelete && (
-          <button type="button" className="mk-card-del" onClick={onDelete} aria-label="Delete this draft" title="Delete this draft">
+          <button type="button" className="mk-card-del" onClick={onDelete} aria-label="Delete" title="Delete">
             <Trash2 size={15} />
           </button>
         )}
@@ -786,6 +824,9 @@ function CampaignEditor({
   onClose,
   onDraftChange,
   onSaved,
+  onReuse,
+  copying,
+  onDelete,
 }: {
   id: string;
   isNew: boolean;
@@ -793,6 +834,9 @@ function CampaignEditor({
   onClose: () => void;
   onDraftChange: (draft: PreviewDraft) => void;
   onSaved: (campaign: Campaign) => void;
+  onReuse: (campaign: Campaign) => void;
+  copying: boolean;
+  onDelete: (campaign: Campaign) => void;
 }) {
   const [campaign, setCampaign] = useState<Campaign | null>(null);
   const [name, setName] = useState("");
@@ -831,9 +875,7 @@ function CampaignEditor({
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
 
-  const readOnly = campaign
-    ? ["sent", "sending"].includes(campaign.status)
-    : false;
+  const readOnly = campaign ? campaign.status !== "draft" : false;
 
   useEffect(() => {
     apiFetch(`/campaigns/${id}`)
@@ -1042,11 +1084,18 @@ function CampaignEditor({
         <AdminLoading />
       ) : (
         <>
-          <h2 id="camp-title">{isNew ? "New campaign" : "Edit campaign"}</h2>
+          <h2 id="camp-title">{readOnly ? "Past campaign" : isNew ? "New campaign" : "Edit campaign"}</h2>
           {campaign.status === "sent" && (
             <p className="admin-dek">
               Sent to {campaign.sent_count} {campaign.sent_count === 1 ? "person" : "people"}
               {campaign.failed_count > 0 ? ` · ${campaign.failed_count} failed` : ""}.
+            </p>
+          )}
+
+          {readOnly && (
+            <p className="admin-dek">
+              To change it or send it again, use <b>Edit &amp; reuse</b>. You get a new draft, and this one&rsquo;s
+              results stay as they are.
             </p>
           )}
 
@@ -1079,6 +1128,7 @@ function CampaignEditor({
                 onChange={setSubject}
                 placeholder="What shows up in the inbox"
                 required
+                disabled={readOnly}
               />
             </label>
             <label>
@@ -1215,19 +1265,29 @@ function CampaignEditor({
                   >
                     {saving ? "Saving…" : "Save draft"}
                   </button>
-                  {campaign.status !== "sent" && (
-                    <button
-                      type="button"
-                      className="admin-book"
-                      onClick={() => {
-                        setSendStep("letter");
-                        setError(null);
-                        setSendPanelOpen(true);
-                        loadPreviewHtml();
-                      }}
-                      disabled={blocks.length === 0}
-                    >
-                      Send
+                  <button
+                    type="button"
+                    className="admin-book"
+                    onClick={() => {
+                      setSendStep("letter");
+                      setError(null);
+                      setSendPanelOpen(true);
+                      loadPreviewHtml();
+                    }}
+                    disabled={blocks.length === 0}
+                  >
+                    Send
+                  </button>
+                </>
+              )}
+              {readOnly && (
+                <>
+                  <button type="button" className="admin-book" onClick={() => onReuse(campaign)} disabled={copying}>
+                    {copying ? "Copying…" : "Edit & reuse"}
+                  </button>
+                  {campaign.status !== "sending" && (
+                    <button type="button" className="admin-book" onClick={() => onDelete(campaign)}>
+                      Delete
                     </button>
                   )}
                 </>

@@ -103,6 +103,14 @@ def _recipients_statement(db: Session, tenant_id, audience: str, subscriber_ids:
 
 
 
+def _own_campaign(db: Session, staff: CurrentStaff, campaign_id: uuid.UUID) -> Campaign:
+    """This client's campaign. A deleted one is as good as missing."""
+    campaign = db.get(Campaign, campaign_id)
+    if campaign is None or str(campaign.tenant_id) != staff.tenant_id or campaign.deleted_at:
+        raise HTTPException(status_code=404, detail="Campaign not found")
+    return campaign
+
+
 @router.get("", response_model=list[CampaignOut])
 def list_campaigns(
     staff: CurrentStaff = Depends(require_permission("manage_marketing")),
@@ -110,7 +118,7 @@ def list_campaigns(
 ):
     return db.execute(
         select(Campaign)
-        .where(Campaign.tenant_id == staff.tenant_id)
+        .where(Campaign.tenant_id == staff.tenant_id, Campaign.deleted_at.is_(None))
         .order_by(Campaign.updated_at.desc())
     ).scalars().all()
 
@@ -198,10 +206,7 @@ def get_campaign(
     staff: CurrentStaff = Depends(require_permission("manage_marketing")),
     db: Session = Depends(get_db),
 ):
-    campaign = db.get(Campaign, campaign_id)
-    if campaign is None or str(campaign.tenant_id) != staff.tenant_id:
-        raise HTTPException(status_code=404, detail="Campaign not found")
-    return campaign
+    return _own_campaign(db, staff, campaign_id)
 
 
 @router.patch("/{campaign_id}", response_model=CampaignOut)
@@ -216,13 +221,11 @@ def update_campaign(
             status_code=403,
             detail="Campaigns are sent centrally rather than per branch.",
         )
-    campaign = db.get(Campaign, campaign_id)
-    if campaign is None or str(campaign.tenant_id) != staff.tenant_id:
-        raise HTTPException(status_code=404, detail="Campaign not found")
+    campaign = _own_campaign(db, staff, campaign_id)
 
     # A sent campaign is a record of what went out — editing it would make
-    # that record a lie.
-    if campaign.status in {"sent", "sending"}:
+    # that record a lie. To reuse one, duplicate it and edit the copy.
+    if campaign.status != "draft":
         raise HTTPException(
             status_code=400, detail="This campaign has already been sent."
         )
@@ -243,9 +246,7 @@ def duplicate_campaign(
 ):
     """Templates by the back door — last Christmas's campaign becomes this
     year's starting point."""
-    original = db.get(Campaign, campaign_id)
-    if original is None or str(original.tenant_id) != staff.tenant_id:
-        raise HTTPException(status_code=404, detail="Campaign not found")
+    original = _own_campaign(db, staff, campaign_id)
 
     if staff.branch_id is not None:
         raise HTTPException(
@@ -280,21 +281,23 @@ def delete_campaign(
     staff: CurrentStaff = Depends(require_permission("manage_marketing")),
     db: Session = Depends(get_db),
 ):
-    campaign = db.get(Campaign, campaign_id)
     if staff.branch_id is not None:
         raise HTTPException(
             status_code=403,
             detail="Campaigns are sent centrally rather than per branch.",
         )
-    if campaign is None or str(campaign.tenant_id) != staff.tenant_id:
-        raise HTTPException(status_code=404, detail="Campaign not found")
+    campaign = _own_campaign(db, staff, campaign_id)
 
-    if campaign.status == "sent":
+    if campaign.status == "sending":
         raise HTTPException(
-            status_code=400, detail="Sent campaigns are kept as a record."
+            status_code=400,
+            detail="This campaign is still being sent. Delete it once it has finished.",
         )
 
-    db.delete(campaign)
+    if campaign.status == "draft":
+        db.delete(campaign)  # never went anywhere, so nothing to keep
+    else:
+        campaign.deleted_at = datetime.now(timezone.utc)
     db.commit()
 
 
@@ -325,9 +328,7 @@ async def send_test(
     staff: CurrentStaff = Depends(require_permission("manage_marketing")),
     db: Session = Depends(get_db),
 ):
-    campaign = db.get(Campaign, campaign_id)
-    if campaign is None or str(campaign.tenant_id) != staff.tenant_id:
-        raise HTTPException(status_code=404, detail="Campaign not found")
+    campaign = _own_campaign(db, staff, campaign_id)
 
     html = render_campaign(
         subject=campaign.subject,
@@ -436,14 +437,12 @@ def send_campaign(
     staff: CurrentStaff = Depends(require_permission("manage_marketing")),
     db: Session = Depends(get_db),
 ):
-    campaign = db.get(Campaign, campaign_id)
     if staff.branch_id is not None:
         raise HTTPException(
             status_code=403,
             detail="Campaigns are sent centrally rather than per branch.",
         )
-    if campaign is None or str(campaign.tenant_id) != staff.tenant_id:
-        raise HTTPException(status_code=404, detail="Campaign not found")
+    campaign = _own_campaign(db, staff, campaign_id)
 
     if campaign.status != "draft":
         raise HTTPException(status_code=400, detail="This campaign has already been sent.")

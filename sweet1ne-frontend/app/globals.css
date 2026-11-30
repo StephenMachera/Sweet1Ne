@@ -8056,6 +8056,8 @@ html:has(.admin-shell[data-light="qr"])::-webkit-scrollbar-button:single-button 
 }
 .mk-card footer .mk-card-main {
   display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex: 1;
   gap: 0.4rem;
   width: auto;

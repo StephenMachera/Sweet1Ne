@@ -55,6 +55,10 @@ class Campaign(Base):
     sent_count: Mapped[int] = mapped_column(Integer, server_default="0")
     failed_count: Mapped[int] = mapped_column(Integer, server_default="0")
 
+    # Set when a campaign that went out is deleted: it leaves the campaign list,
+    # but the row stays so its results still count in the email analytics.
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
     created_by_staff_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("staff.id", ondelete="SET NULL")
     )
