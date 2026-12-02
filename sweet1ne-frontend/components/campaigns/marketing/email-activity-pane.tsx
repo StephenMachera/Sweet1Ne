@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { ChevronLeft, MailCheck, MailOpen, MousePointerClick, RefreshCw, Send } from "lucide-react";
+import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { CalendarDays, ChevronLeft, Clock, MailCheck, MailOpen, MousePointerClick, RefreshCw, Send } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { AdminLoading } from "@/components/admin/admin-loading";
 import { ScrollRow } from "@/components/ui/scroll-row";
@@ -31,6 +31,7 @@ type CampaignRow = Summary & {
   name: string;
   subject: string;
   audience: string;
+  created_at: string;
   sent_at: string | null;
 };
 
@@ -44,6 +45,7 @@ type CampaignDetail = Summary & {
   subject: string;
   audience: string;
   status: string;
+  created_at: string;
   sent_at: string | null;
   funnel: FunnelStep[];
   top_links: TopLink[];
@@ -61,6 +63,34 @@ type Recipient = {
   complained_at: string | null;
   open_count: number;
   click_count: number;
+};
+
+type TimeSlot = { opens: number; clicks: number; total: number };
+type BestTimes = {
+  timezone: string;
+  total: number;
+  needed: number;
+  enough: boolean;
+  best_day: string | null;
+  best_window: string | null;
+  weekdays: (TimeSlot & { day: string; name: string })[];
+  hours: (TimeSlot & { hour: number; label: string })[];
+};
+
+type LeadLevel = "clicked" | "opened" | "silent" | "bounced";
+type Lead = {
+  email: string;
+  source: string;
+  level: LeadLevel;
+  campaigns: number;
+  opens: number;
+  clicks: number;
+  last_activity: string | null;
+};
+type Leads = {
+  total: number;
+  counts: Record<"everyone" | "opened" | "clicked" | "silent" | "bounced", number>;
+  items: Lead[];
 };
 
 const DAY_RANGES = [
@@ -94,6 +124,28 @@ const RECIPIENT_FILTERS = [
   { key: "failed", label: "Failed" },
 ];
 
+const LEAD_FILTERS = [
+  { key: "opened", label: "Opened", count: "opened" },
+  { key: "clicked", label: "Clicked", count: "clicked" },
+  { key: "silent", label: "Not opened", count: "silent" },
+  { key: "bounced", label: "Bounced", count: "bounced" },
+  { key: "", label: "Everyone", count: "everyone" },
+] as const;
+
+const LEVEL_LABEL: Record<LeadLevel, string> = {
+  clicked: "Clicked",
+  opened: "Opened",
+  silent: "Not opened",
+  bounced: "Bounced",
+};
+
+const SOURCE_LABEL: Record<string, string> = {
+  qr: "Table QR",
+  website: "Website",
+  reservation: "Booking",
+  unknown: "Unknown source",
+};
+
 function pct(value: number | null): string {
   return value === null ? "—" : `${value}%`;
 }
@@ -113,6 +165,16 @@ function fmtDate(iso: string | null): string {
     hour: "2-digit",
     minute: "2-digit",
   });
+}
+
+/** "Mon 1 Dec, 14:30": the weekday matters when choosing a day to send. */
+function fmtWhen(iso: string | null): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  const weekday = d.toLocaleDateString("en-GB", { weekday: "short" });
+  const date = d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+  const time = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  return `${weekday} ${date}, ${time}`;
 }
 
 const STEP_ICON = { Sent: Send, Delivered: MailCheck, Opened: MailOpen, Clicked: MousePointerClick } as const;
@@ -172,6 +234,240 @@ function Rate({ count, rate }: { count: number; rate: number | null }) {
   );
 }
 
+function TimesChart({ data, xKey }: { data: object[]; xKey: string }) {
+  return (
+    <ResponsiveContainer width="100%" height={190}>
+      <BarChart data={data} margin={{ top: 4, right: 8, bottom: 0, left: -18 }}>
+        <CartesianGrid strokeDasharray="0" stroke={CHART_GRID} vertical={false} />
+        <XAxis dataKey={xKey} tick={{ fill: CHART_MUTED, fontSize: 11 }} tickLine={false} axisLine={false} interval="preserveStartEnd" minTickGap={14} />
+        <YAxis tick={{ fill: CHART_MUTED, fontSize: 11 }} tickLine={false} axisLine={false} allowDecimals={false} />
+        <Tooltip contentStyle={TOOLTIP_STYLE} cursor={{ fill: "rgba(128, 128, 128, 0.14)" }} />
+        <Bar dataKey="opens" name="Opens" stackId="t" fill={SERIES_OPENS} isAnimationActive={false} />
+        <Bar dataKey="clicks" name="Clicks" stackId="t" fill={SERIES_CLICKS} radius={[4, 4, 0, 0]} isAnimationActive={false} />
+      </BarChart>
+    </ResponsiveContainer>
+  );
+}
+
+/** The best day and hours to reach people, from when they actually open and click. */
+function BestTimesCard({ days, tick }: { days: number; tick: number }) {
+  const [data, setData] = useState<BestTimes | null>(null);
+
+  useEffect(() => {
+    apiFetch(`/email-analytics/best-times?days=${days}`)
+      .then(setData)
+      .catch(() => setData(null));
+  }, [days, tick]);
+
+  if (!data) return null;
+  const zone = data.timezone.split("/").pop()?.replace(/_/g, " ");
+
+  return (
+    <section className="mk-funnel-card" aria-label="Best times to send">
+      <header>
+        <div>
+          <h2>When people read</h2>
+          <p>
+            Opens and clicks by day and hour{zone ? ` · ${zone} time` : ""}
+          </p>
+        </div>
+        <div className="admin-chart-legend" aria-hidden="true">
+          <span>
+            <i style={{ background: SERIES_OPENS }} />
+            Opens
+          </span>
+          <span>
+            <i style={{ background: SERIES_CLICKS }} />
+            Clicks
+          </span>
+        </div>
+      </header>
+
+      {data.enough ? (
+        <div className="mk-best">
+          <span>
+            <CalendarDays size={18} />
+            <span>
+              <small>Best day</small>
+              <b>{data.best_day}</b>
+            </span>
+          </span>
+          <span>
+            <Clock size={18} />
+            <span>
+              <small>Busiest hours</small>
+              <b>{data.best_window}</b>
+            </span>
+          </span>
+          <p>Send an hour or two before then, so your email is near the top of the inbox when they look.</p>
+        </div>
+      ) : (
+        <p className="mk-times-note">
+          Not enough yet to name a best day: {data.total} of {data.needed} opens and clicks so far. It fills in as more of your emails
+          are read.
+        </p>
+      )}
+
+      {data.total > 0 && (
+        <div className="mk-times">
+          <figure>
+            <figcaption>By day</figcaption>
+            <TimesChart data={data.weekdays} xKey="day" />
+          </figure>
+          <figure>
+            <figcaption>By hour</figcaption>
+            <TimesChart data={data.hours} xKey="label" />
+          </figure>
+        </div>
+      )}
+    </section>
+  );
+}
+
+const LEADS_PAGE_SIZE = 25;
+
+/** Everyone who was emailed, across all campaigns: who opened, who clicked, and when. */
+function PeopleList({ days, tick }: { days: number; tick: number }) {
+  const [status, setStatus] = useState<string>("opened");
+  const [sort, setSort] = useState<"engaged" | "recent">("engaged");
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [leads, setLeads] = useState<Leads | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let current = true;
+    const params = new URLSearchParams({ days: String(days), sort, page: String(page), page_size: String(LEADS_PAGE_SIZE) });
+    if (status) params.set("status", status);
+    if (search.trim()) params.set("search", search.trim());
+    apiFetch(`/email-analytics/leads?${params}`)
+      .then((r: Leads) => {
+        if (!current) return;
+        setLeads(r);
+        setError(null);
+      })
+      .catch((e) => current && setError(e instanceof Error ? e.message : "Couldn't load the people."));
+    return () => {
+      current = false;
+    };
+  }, [days, status, sort, search, page, tick]);
+
+  const pages = leads ? Math.max(1, Math.ceil(leads.total / LEADS_PAGE_SIZE)) : 1;
+
+  return (
+    <section className="mk-people" aria-label="People">
+      <header className="mk-sect">
+        <h2>People</h2>
+        <p>Everyone you emailed in the last {days} days, and what they did with it.</p>
+      </header>
+
+      {error && <p className="admin-hold mb-3 text-sm">{error}</p>}
+
+      <div className="od-toolbar">
+        <input
+          className="mk-search"
+          value={search}
+          onChange={(e) => {
+            setSearch(e.target.value);
+            setPage(1);
+          }}
+          placeholder="Search people by email"
+          aria-label="Search people by email"
+        />
+        <ScrollRow className="od-seg no-scrollbar">
+          {LEAD_FILTERS.map((f) => (
+            <button
+              key={f.key}
+              type="button"
+              className={status === f.key ? "is-on" : undefined}
+              onClick={() => {
+                setStatus(f.key);
+                setPage(1);
+              }}
+            >
+              {f.label}
+              {leads && <span className="mk-count">{leads.counts[f.count].toLocaleString("en-GB")}</span>}
+            </button>
+          ))}
+        </ScrollRow>
+        <ScrollRow className="od-seg no-scrollbar">
+          <button type="button" className={sort === "engaged" ? "is-on" : undefined} onClick={() => { setSort("engaged"); setPage(1); }}>
+            Most engaged
+          </button>
+          <button type="button" className={sort === "recent" ? "is-on" : undefined} onClick={() => { setSort("recent"); setPage(1); }}>
+            Latest activity
+          </button>
+        </ScrollRow>
+      </div>
+
+      <div className="od-table-wrap">
+        <table className="od-table">
+          <thead>
+            <tr>
+              <th>Person</th>
+              <th>Status</th>
+              <th className="od-right od-hide-sm">Opens</th>
+              <th className="od-right od-hide-sm">Clicks</th>
+              <th>Last opened or clicked</th>
+            </tr>
+          </thead>
+          <tbody>
+            {!leads ? (
+              <tr>
+                <td colSpan={5} className="od-muted">
+                  Loading…
+                </td>
+              </tr>
+            ) : leads.items.length === 0 ? (
+              <tr>
+                <td colSpan={5} className="od-muted">
+                  No one matches that yet.
+                </td>
+              </tr>
+            ) : (
+              leads.items.map((p) => (
+                <tr key={p.email}>
+                  <td>
+                    <span className="od-name break-all">{p.email}</span>
+                    <span className="od-by">
+                      {SOURCE_LABEL[p.source] ?? p.source} · {p.campaigns} campaign{p.campaigns === 1 ? "" : "s"}
+                    </span>
+                  </td>
+                  <td>
+                    <span
+                      className="od-pill"
+                      data-status={p.level === "clicked" || p.level === "opened" ? "ready" : p.level === "bounced" ? "cancelled" : "pending"}
+                    >
+                      {LEVEL_LABEL[p.level]}
+                    </span>
+                  </td>
+                  <td className="od-total od-hide-sm">{p.opens}</td>
+                  <td className="od-total od-hide-sm">{p.clicks}</td>
+                  <td className="od-muted">{fmtWhen(p.last_activity)}</td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      {leads && leads.total > LEADS_PAGE_SIZE && (
+        <div className="mk-pager">
+          <button type="button" className="admin-edit" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
+            Previous
+          </button>
+          <span>
+            Page {page} of {pages}
+          </span>
+          <button type="button" className="admin-edit" disabled={page >= pages} onClick={() => setPage((p) => p + 1)}>
+            Next
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function EmailActivityPane() {
   const [days, setDays] = useState(30);
   const [overview, setOverview] = useState<Overview | null>(null);
@@ -179,6 +475,8 @@ export function EmailActivityPane() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  // Bumped by Refresh so the sections that load for themselves read again too.
+  const [tick, setTick] = useState(0);
 
   const load = useCallback(() => {
     // Refetching (a day-range change) keeps whatever's already on screen
@@ -227,7 +525,14 @@ export function EmailActivityPane() {
           ))}
         </ScrollRow>
         {/* Opens and clicks arrive after the page has loaded. */}
-        <button type="button" className="admin-edit" onClick={load}>
+        <button
+          type="button"
+          className="admin-edit"
+          onClick={() => {
+            load();
+            setTick((t) => t + 1);
+          }}
+        >
           <RefreshCw size={14} className="-mt-0.5 mr-1 inline" />
           Refresh
         </button>
@@ -252,6 +557,8 @@ export function EmailActivityPane() {
             <Funnel steps={funnel} />
           </section>
 
+          <BestTimesCard days={days} tick={tick} />
+
           <div className="od-table-wrap mk-activity">
             <table className="od-table">
               <thead>
@@ -270,7 +577,7 @@ export function EmailActivityPane() {
                   <tr key={c.campaign_id} className="od-row" onClick={() => setSelectedId(c.campaign_id)}>
                     <td>
                       <span className="od-name">{c.subject || c.name}</span>
-                      <span className="od-by">{fmtDate(c.sent_at)}</span>
+                      <span className="od-by">Sent {fmtWhen(c.sent_at)}</span>
                     </td>
                     <td className="od-muted od-hide-sm">{c.audience === "picked" ? "Picked people" : c.audience}</td>
                     <td className="od-total">{c.sent.toLocaleString("en-GB")}</td>
@@ -286,6 +593,8 @@ export function EmailActivityPane() {
               </tbody>
             </table>
           </div>
+
+          <PeopleList key={days} days={days} tick={tick} />
         </>
       )}
     </>
@@ -360,7 +669,8 @@ function CampaignDetailView({ campaignId, onBack }: { campaignId: string; onBack
           <header className="mk-detail-head">
             <h2>{detail.subject || detail.name}</h2>
             <p>
-              {fmtDate(detail.sent_at)} · {detail.audience === "picked" ? "Picked people" : detail.audience}
+              Written {fmtWhen(detail.created_at)} · Sent {fmtWhen(detail.sent_at)} ·{" "}
+              {detail.audience === "picked" ? "Picked people" : detail.audience}
               <span className="mk-badge" data-status={detail.status}>
                 {detail.status}
               </span>
