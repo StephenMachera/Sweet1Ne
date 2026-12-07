@@ -5,20 +5,16 @@ const nextConfig: NextConfig = {
   // only what runs, not the whole node_modules tree.
   output: "standalone",
 
-  // The in-house /reservations page is gone for good — booking always
-  // goes through a branch's SevenRooms page instead (see
-  // lib/site-content.ts). This catches whoever still has the old URL —
-  // an old bookmark, an already-sent campaign, a search result — and
-  // sends them to Locations rather than a 404.
+  // There is no page at plain /reservations — booking is per branch, at
+  // /reservations/lewisham and /reservations/chingford (and
+  // /reservations/thank-you after a booking). Whoever still has the bare old
+  // URL — a bookmark, an already-sent campaign, a search result — goes to
+  // Locations, where they pick a branch, rather than a 404. Redirects run
+  // before pages, so this must stay an exact match or it would swallow those.
   async redirects() {
     return [
       {
         source: "/reservations",
-        destination: "/locations",
-        permanent: true,
-      },
-      {
-        source: "/reservations/:path*",
         destination: "/locations",
         permanent: true,
       },

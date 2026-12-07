@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { X } from "lucide-react";
-import { RESERVATION_URLS } from "@/lib/site-content";
 
 const OPEN_EVENT = "sweet1ne:open-booking-modal";
 
@@ -14,7 +14,7 @@ const OPEN_EVENT = "sweet1ne:open-booking-modal";
  *
  * A trigger that already knows the branch (the location cards' "Book
  * Lewisham" / "Book Chingford" buttons) should link straight to
- * RESERVATION_URLS[slug] instead — asking again there would be redundant.
+ * /reservations/[slug] instead — asking again there would be redundant.
  */
 export function openBookingModal() {
   if (typeof window !== "undefined") {
@@ -23,8 +23,7 @@ export function openBookingModal() {
 }
 
 /**
- * Drop-in replacement for a `<Link href={...} target="_blank">Book a
- * table</Link>` inside a Server Component page, which can't hold an
+ * Drop-in replacement for a "Book a table" link inside a Server Component page, which can't hold an
  * onClick itself. Client Components that already trigger the modal
  * directly (the header, hero, footer) don't need this — they can call
  * openBookingModal() from their own onClick.
@@ -95,26 +94,22 @@ export function BookingModal() {
         <h2 className="mt-2 font-display text-2xl text-[var(--ivory)]">Which restaurant?</h2>
 
         <div className="mt-6 space-y-3">
-          <a
-            href={RESERVATION_URLS.lewisham}
-            target="_blank"
-            rel="noopener noreferrer"
+          <Link
+            href="/reservations/lewisham"
             onClick={() => setOpen(false)}
             className="block border border-[var(--ivory)]/25 px-5 py-4 text-center font-semibold text-[var(--ivory)] transition-colors hover:border-[var(--gold)] hover:text-[var(--gold)]"
             style={{ borderRadius: "4px" }}
           >
             Lewisham
-          </a>
-          <a
-            href={RESERVATION_URLS.chingford}
-            target="_blank"
-            rel="noopener noreferrer"
+          </Link>
+          <Link
+            href="/reservations/chingford"
             onClick={() => setOpen(false)}
             className="block border border-[var(--ivory)]/25 px-5 py-4 text-center font-semibold text-[var(--ivory)] transition-colors hover:border-[var(--gold)] hover:text-[var(--gold)]"
             style={{ borderRadius: "4px" }}
           >
             Chingford
-          </a>
+          </Link>
         </div>
       </div>
     </div>
