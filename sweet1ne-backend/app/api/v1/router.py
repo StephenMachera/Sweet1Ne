@@ -10,7 +10,7 @@ from app.api.v1.endpoints import (
       tenant, staff, reservations,
       roles, reports, newsletter, campaigns,
       media, promotions,email_templates,resend_webhook,
-      insights
+      insights, feedback, favourites
       )
 
 api_router = APIRouter()
@@ -43,3 +43,5 @@ api_router.include_router(resend_webhook.router, prefix="/resend", tags=["resend
 api_router.include_router(email_analytics.router, prefix="/email-analytics", tags=["email-analytics"])
 api_router.include_router(general_reports.router, prefix="/reports", tags=["general-reports"])
 api_router.include_router(insights.router, prefix="/insights", tags=["insights"])
+api_router.include_router(feedback.router, tags=["feedback"])
+api_router.include_router(favourites.router, tags=["favourites"])

@@ -28,6 +28,8 @@ from app.models.guest_profile import GuestProfile
 from app.models.guest_session import GuestSession
 from app.models.guest_activity import GuestActivity
 from app.models.insights_run import InsightRun
+from app.models.feedback import Feedback
+from app.models.guest_favourite import GuestFavourite
 
 __all__ = [
     "Tenant",
@@ -61,4 +63,6 @@ __all__ = [
     "Insight",
     "InsightSetting",
     "InsightRun",
+    "Feedback",
+    "GuestFavourite",
     ]
