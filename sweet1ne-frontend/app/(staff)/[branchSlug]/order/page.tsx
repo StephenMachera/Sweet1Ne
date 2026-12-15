@@ -947,7 +947,8 @@ export default function GuestOrderPage({
               </h2>
             )}
 
-            {!query && !favouritesOnly && visibleSubs.length > 0 && (
+            {/* With one subcategory, "All" and it are the same list, so no row. */}
+            {!query && !favouritesOnly && visibleSubs.length > 1 && (
               <ScrollRow className="no-scrollbar -mx-4 mb-5 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0">
                 <button
                   onClick={() => setActiveSub(null)}
