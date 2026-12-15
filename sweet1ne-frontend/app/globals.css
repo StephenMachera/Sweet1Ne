@@ -97,12 +97,17 @@ body {
   --guest-card: #ffffff;
   --guest-elevated: #f6efe6;
   --guest-text: #241c16;
-  --guest-muted: #7a6e64;
+  --guest-muted: #6f6259;
   --guest-border: #efe6db;
   --guest-accent-soft: #fff1e3;
   --guest-accent: #ff8100;
   --guest-accent-dark: #e06e00;
   --guest-accent-text: #ffffff;
+}
+
+/* A faint lift so white cards separate from the cream page. */
+[data-guest-theme="light"] .guest-card {
+  box-shadow: 0 1px 3px rgba(36, 28, 22, 0.06);
 }
 
 /* Dark mode matches the admin dashboard / public site's own palette
@@ -9287,3 +9292,204 @@ details.qr-card > summary { cursor: pointer; font-weight: 600; color: var(--ivor
 .mk-pick-go:hover:not(:disabled) { background: var(--gold) !important; }
 
 .mk-panehead .mk-back { margin: 0; }
+
+/* =========================================================================
+   Admin Feedback page: guest ratings from the table menu. Theme tokens only,
+   so it follows light and dark.
+   ========================================================================= */
+.fb-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.fb-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: 0.8rem;
+  margin: 0 0 1rem;
+}
+.fb-spread {
+  display: grid;
+  align-content: center;
+  gap: 0.3rem;
+  padding: 0.8rem 1rem;
+  border: 1px solid var(--gold-line);
+  border-radius: 12px;
+  background: var(--panel);
+  font-size: 0.78rem;
+  color: var(--ivory-dim);
+}
+.fb-spread-row {
+  display: grid;
+  grid-template-columns: 1.8rem 1fr 2rem;
+  align-items: center;
+  gap: 0.5rem;
+  font-variant-numeric: tabular-nums;
+}
+.fb-spread-row i {
+  height: 0.4rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--panel-2);
+}
+.fb-spread-row b {
+  display: block;
+  height: 100%;
+  background: var(--gold);
+}
+.fb-spread-row span:last-child {
+  text-align: right;
+}
+.fb-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.8rem;
+  margin: 0 0 1rem;
+}
+.fb-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(18rem, 100%), 1fr));
+  gap: 0.8rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.fb-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  padding: 1rem 1.1rem;
+  border: 1px solid var(--gold-line);
+  border-radius: 12px;
+  background: var(--panel);
+}
+.fb-card.is-unread {
+  border-color: var(--gold);
+  box-shadow: inset 3px 0 0 var(--gold);
+}
+.fb-card.is-low .fb-stars {
+  color: #e5635b;
+}
+.fb-card-top,
+.fb-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem;
+  font-size: 0.8rem;
+  color: var(--ivory-dim);
+}
+.fb-stars {
+  display: inline-flex;
+  gap: 0.15rem;
+  color: var(--gold);
+}
+.fb-comment {
+  flex: 1;
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--ivory);
+}
+.fb-comment.is-empty {
+  font-style: italic;
+  color: var(--ivory-dim);
+}
+.fb-card-foot button {
+  flex-shrink: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--gold);
+  cursor: pointer;
+}
+.fb-empty {
+  display: grid;
+  justify-items: center;
+  gap: 0.6rem;
+  padding: 3rem 1rem;
+  border: 1px dashed var(--gold-line);
+  border-radius: 12px;
+  text-align: center;
+  color: var(--ivory-dim);
+}
+.fb-more {
+  display: block;
+  margin: 1rem auto 0;
+}
+
+/* Guest sign-in: logo glowing inside a filling ring. */
+.brand-loader {
+  display: grid;
+  justify-items: center;
+  gap: 1.2rem;
+  margin: auto;
+  color: #e5e2e1;
+  font-size: 0.8rem;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+.brand-loader p {
+  margin: 0;
+}
+.brand-loader-dial {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 11rem;
+  height: 11rem;
+  border-radius: 50%;
+  background: rgba(5, 5, 5, 0.75);
+}
+.brand-loader-dial svg {
+  position: absolute;
+  inset: 0;
+  transform: rotate(-90deg);
+}
+.brand-loader-dial circle {
+  fill: none;
+  stroke-width: 4;
+}
+.brand-loader-track {
+  stroke: rgba(201, 162, 74, 0.2);
+}
+.brand-loader-fill {
+  stroke: #c9a24a;
+  stroke-linecap: round;
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  filter: drop-shadow(0 0 6px rgba(201, 162, 74, 0.8));
+  animation: brand-loader-fill ease-in-out forwards;
+}
+.brand-loader-dial img {
+  width: 62%;
+  height: auto;
+  animation: brand-loader-glow 1.4s ease-in-out infinite;
+}
+@keyframes brand-loader-fill {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes brand-loader-glow {
+  0%,
+  100% {
+    filter: drop-shadow(0 0 3px rgba(201, 162, 74, 0.35));
+    opacity: 0.85;
+  }
+  50% {
+    filter: drop-shadow(0 0 14px rgba(201, 162, 74, 0.95));
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .brand-loader-fill {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+  .brand-loader-dial img {
+    animation: none;
+  }
+}

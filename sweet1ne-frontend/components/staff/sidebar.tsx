@@ -34,6 +34,37 @@ function useUnreadInboxCount(me: Me | null): number | null {
   return count;
 }
 
+const FEEDBACK_POLL_MS = 30 * 1000;
+
+/** Polls for new guest feedback, and recounts at once when the Feedback page
+ * says something was marked read. */
+function useUnreadFeedbackCount(me: Me | null): number | null {
+  const pathname = usePathname();
+  const [count, setCount] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!me || !hasPermission(me, "manage_inbox")) return;
+    let cancelled = false;
+    function check() {
+      apiFetch("/feedback/unread-count")
+        .then((res: { count: number }) => {
+          if (!cancelled) setCount(res.count);
+        })
+        .catch(() => {});
+    }
+    check();
+    const id = setInterval(check, FEEDBACK_POLL_MS);
+    window.addEventListener("sweet1ne:feedback-changed", check);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+      window.removeEventListener("sweet1ne:feedback-changed", check);
+    };
+  }, [me, pathname]);
+
+  return count;
+}
+
 const ORDERS_POLL_MS = 30 * 1000;
 
 /** Polls, unlike Inbox's nav-triggered refetch — staff watching the floor
@@ -138,6 +169,7 @@ function AdminRail({ basePath, branchName }: { basePath: string; branchName?: st
   const unreadInboxCount = useUnreadInboxCount(me);
   const unreadOrdersCount = useUnreadOrdersCount(me);
   const unreadLeadsCount = useUnreadLeadsCount(me);
+  const unreadFeedbackCount = useUnreadFeedbackCount(me);
 
   const visibleGroups = NAV_GROUPS.map((group) => ({
     ...group,
@@ -224,6 +256,9 @@ function AdminRail({ basePath, branchName }: { basePath: string; branchName?: st
                   )}
                   {item.href === "/orders" && !!unreadOrdersCount && (
                     <NavBadge count={unreadOrdersCount} />
+                  )}
+                  {item.href === "/feedback" && !!unreadFeedbackCount && (
+                    <NavBadge count={unreadFeedbackCount} />
                   )}
                   {item.href === "/leads" && !!unreadLeadsCount && (
                     <NavBadge count={unreadLeadsCount} />

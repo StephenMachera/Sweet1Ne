@@ -19,6 +19,7 @@ import {
   Inbox,
   UserSearch,
   Lightbulb,
+  Star,
   type LucideIcon,
 } from "lucide-react";
 
@@ -80,6 +81,8 @@ export const NAV_GROUPS: NavGroup[] = [
     heading: "People",
     items: [
       { label: "Inbox", href: "/inbox", icon: Inbox, permission: "manage_inbox" },
+      // Guest ratings from the table menu — guest correspondence, like the Inbox.
+      { label: "Feedback", href: "/feedback", icon: Star, permission: "manage_inbox" },
       // Placeholder permission — Leads is new and has no permission key of
       // its own yet, so it sits on manage_marketing for now.
       { label: "Leads", href: "/leads", icon: UserSearch, permission: "manage_marketing" },

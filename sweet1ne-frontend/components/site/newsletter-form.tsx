@@ -58,7 +58,7 @@ export function NewsletterForm({
         throw new Error(typeof detail === "string" ? detail : "Please enter a valid email address.");
       }
       setStatus("done");
-      if (onSubscribed) setTimeout(onSubscribed, 1400);
+      if (onSubscribed) setTimeout(onSubscribed, variant === "gate" ? 0 : 1400);
     } catch (err) {
       setStatus("idle");
       setError(err instanceof Error && err.message ? err.message : "Something went wrong. Try again in a moment.");
@@ -89,7 +89,7 @@ export function NewsletterForm({
         window.sessionStorage.setItem("sweet1ne_session_id", data.session_id);
       } catch {}
       setStatus("done");
-      if (onSubscribed) setTimeout(onSubscribed, 1400);
+      if (onSubscribed) setTimeout(onSubscribed, variant === "gate" ? 0 : 1400);
     } catch (err) {
       setStatus("idle");
       setError(err instanceof Error && err.message ? err.message : "Something went wrong. Try again in a moment.");

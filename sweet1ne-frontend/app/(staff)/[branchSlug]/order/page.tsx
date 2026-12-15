@@ -13,13 +13,24 @@ import { stopTracking, trackQrEvent } from "@/lib/track";
 import {
   Check,
   ChefHat,
+  ArrowDown,
+  ArrowUp,
   ChevronDown,
   Clock,
+  Heart,
+  LayoutGrid,
+  List,
+  Menu,
+  MessageSquare,
   Minus,
   Plus,
   Search,
   ShoppingBag,
+  Star,
+  ReceiptText,
+  BookOpen,
   Utensils,
+  UtensilsCrossed,
   X,
 } from "lucide-react";
 import { useGuestTheme, ThemeToggle } from "@/components/guest/guest-theme";
@@ -97,6 +108,12 @@ type Order = {
 };
 
 type Step = "details" | "review";
+
+const VIEW_KEY = "sweet1ne_menu_view";
+const FAVOURITES_KEY = "sweet1ne_favourites";
+
+const ICON_BUTTON =
+  "relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-guest-border bg-guest-card text-guest-muted transition-colors hover:text-guest-text";
 
 const PREP_MINUTES_MIN = 15;
 const PREP_MINUTES_MAX = 25;
@@ -189,6 +206,27 @@ export default function GuestOrderPage({
   const [specialRequest, setSpecialRequest] = useState("");
   const [customerName, setCustomerName] = useState("");
   const [manualCode, setManualCode] = useState("");
+
+  // Grid or list, remembered on this phone.
+  const [viewMode, setViewMode] = useState<"grid" | "list">(() => {
+    try {
+      return window.localStorage.getItem(VIEW_KEY) === "list" ? "list" : "grid";
+    } catch {
+      return "grid";
+    }
+  });
+  // Hearted dishes, kept on this phone until accounts can carry them.
+  const [favourites, setFavourites] = useState<string[]>(() => {
+    try {
+      const saved = JSON.parse(window.localStorage.getItem(FAVOURITES_KEY) ?? "[]");
+      return Array.isArray(saved) ? saved.filter((id) => typeof id === "string") : [];
+    } catch {
+      return [];
+    }
+  });
+  const [favouritesOnly, setFavouritesOnly] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [panel, setPanel] = useState<"feedback" | "order" | null>(null);
 
   const [order, setOrder] = useState<Order | null>(null);
   const [trackOpen, setTrackOpen] = useState(false);
@@ -290,6 +328,7 @@ export default function GuestOrderPage({
   const visibleItems = useMemo(() => {
     const subIds = new Set(visibleSubs.map((s) => s.id));
     return items.filter((item) => {
+      if (favouritesOnly && !favourites.includes(item.id)) return false;
       if (query) {
         const q = query.toLowerCase();
         return (
@@ -297,10 +336,115 @@ export default function GuestOrderPage({
           (item.description ?? "").toLowerCase().includes(q)
         );
       }
+      if (favouritesOnly) return true;
       if (activeSub) return item.sub_category_id === activeSub;
       return subIds.has(item.sub_category_id);
     });
-  }, [items, visibleSubs, activeSub, query]);
+  }, [items, visibleSubs, activeSub, query, favouritesOnly, favourites]);
+
+  // One picture per main category for its tile: the first dish photo found.
+  const categoryCovers = useMemo(() => {
+    const mainOfSub = new Map(subs.map((s) => [s.id, s.main_category_id]));
+    const out: Record<string, string> = {};
+    for (const item of items) {
+      const main = mainOfSub.get(item.sub_category_id);
+      const pic = item.pictures?.[0] ?? item.picture;
+      if (main && pic && !out[main]) out[main] = pic;
+    }
+    return out;
+  }, [subs, items]);
+
+  function changeView(next: "grid" | "list") {
+    setViewMode(next);
+    try {
+      window.localStorage.setItem(VIEW_KEY, next);
+    } catch {}
+  }
+
+  function keepFavourites(next: string[]) {
+    setFavourites(next);
+    try {
+      window.localStorage.setItem(FAVOURITES_KEY, JSON.stringify(next));
+    } catch {}
+  }
+
+  /** Brings this phone in line with what's saved for the guest, including
+   *  dishes added for them because they keep ordering them. If it fails, the
+   *  phone's own list carries on working. */
+  function syncFavourites() {
+    const guestId = isStaffPreview ? null : getGuestId();
+    if (!guestId) return;
+    publicFetch(`/public/favourites/sync?qr_token=${qrToken}`, {
+      method: "POST",
+      body: JSON.stringify({ guest_id: guestId, local: favourites.slice(0, 200) }),
+    })
+      .then((res: { menu_item_ids: string[] }) => keepFavourites(res.menu_item_ids))
+      .catch(() => {});
+  }
+
+  function toggleFavourite(id: string) {
+    const on = !favourites.includes(id);
+    keepFavourites(on ? [...favourites, id] : favourites.filter((x) => x !== id));
+    const guestId = isStaffPreview ? null : getGuestId();
+    if (!guestId) return;
+    publicFetch(`/public/favourites?qr_token=${qrToken}`, {
+      method: "PUT",
+      body: JSON.stringify({ guest_id: guestId, menu_item_id: id, favourite: on }),
+    }).catch(() => {});
+  }
+
+  function showFavourites(on: boolean) {
+    setFavouritesOnly(on);
+    setQuery("");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  // Escape closes the side menu or panel; the page behind doesn't scroll while one is open.
+  const overlayOpen = drawerOpen || panel !== null;
+  useEffect(() => {
+    if (!overlayOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setDrawerOpen(false);
+      setPanel(null);
+    };
+    window.addEventListener("keydown", onKey);
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = previous;
+    };
+  }, [overlayOpen]);
+
+  const headerRef = useRef<HTMLElement>(null);
+  const tilesRef = useRef<HTMLDivElement>(null);
+  const [tilesGone, setTilesGone] = useState(false);
+
+  useEffect(() => {
+    const check = () => {
+      const tiles = tilesRef.current;
+      const header = headerRef.current;
+      setTilesGone(
+        !!tiles && !!header && tiles.getBoundingClientRect().bottom <= header.getBoundingClientRect().bottom,
+      );
+    };
+    window.addEventListener("scroll", check, { passive: true });
+    return () => window.removeEventListener("scroll", check);
+  }, []);
+
+  /** Picking a name from the pinned row jumps back to the top of that list,
+   *  keeping the row in view. */
+  function pickFromPinned(id: string) {
+    setActiveMain(id);
+    setActiveSub(null);
+    const tiles = tilesRef.current;
+    const header = headerRef.current;
+    if (!tiles || !header) return;
+    const top =
+      window.scrollY + tiles.getBoundingClientRect().bottom - header.getBoundingClientRect().bottom + 1;
+    window.scrollTo({ top, behavior: "smooth" });
+  }
 
   const lastSearchSent = useRef("");
 
@@ -322,6 +466,12 @@ export default function GuestOrderPage({
     // typed text or the result count changes, so it only fires after a pause.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query, visibleItems.length]);
+
+  useEffect(() => {
+    if (!loading && context) syncFavourites();
+    // Once per arrival; later syncs follow signing in and ordering.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading, context, qrToken]);
 
   useEffect(() => {
     if (!loading && context) trackQrEvent(qrToken, { type: "page_view", path: "/order" });
@@ -433,6 +583,7 @@ export default function GuestOrderPage({
       setAddingMore(false);
       setSpecialRequest("");
       setTrackOpen(true);
+      syncFavourites();
     } catch (err) {
       setError(err instanceof Error ? err.message : "We couldn't send that order.");
     } finally {
@@ -443,6 +594,7 @@ export default function GuestOrderPage({
   function dismissSignIn() {
     window.localStorage.setItem("sweet1ne_signin_seen", "1");
     setShowSignIn(false);
+    syncFavourites();
     // The first menu view went out before there was a visit to tie it to.
     trackQrEvent(qrToken, { type: "page_view", path: "/order" });
   }
@@ -466,7 +618,10 @@ export default function GuestOrderPage({
 
   const orderActive = order && order.status !== "cancelled";
   const canStillChange = order?.status === "pending";
-  const currentStepIndex = TRACK_STEPS.findIndex((s) => s.key === order?.status);
+  const currentStepIndex =
+    order?.status === "completed"
+      ? TRACK_STEPS.length - 1
+      : TRACK_STEPS.findIndex((s) => s.key === order?.status);
 
   return (
     <div
@@ -474,32 +629,138 @@ export default function GuestOrderPage({
       className="min-h-screen bg-guest-bg text-guest-text transition-colors"
     >
       {showSignIn && <GuestSignInOverlay onDone={dismissSignIn} qrToken={qrToken} />}
-      {/* Header */}
-      <header className="sticky top-0 z-20 border-b border-guest-border bg-guest-bg/95 backdrop-blur">
-        <div className="mx-auto flex max-w-6xl items-center gap-[1.05rem] px-4 py-3 sm:px-6 lg:px-8">
+      {/* Header — icons only; the table and branch live in the side menu. */}
+      <header ref={headerRef} className="sticky top-0 z-20 border-b border-guest-border bg-guest-bg/95 backdrop-blur">
+        <div className="mx-auto flex max-w-6xl items-center gap-2 px-4 py-3 sm:px-6 lg:px-8">
+          <button onClick={() => setDrawerOpen(true)} aria-label="Open menu" className={ICON_BUTTON}>
+            <Menu size={18} />
+            {orderActive && order!.status !== "completed" && (
+              <span className="absolute right-0 top-0 h-2.5 w-2.5 rounded-full bg-guest-accent ring-2 ring-guest-bg" />
+            )}
+          </button>
           {context?.logo_url ? (
-            <img src={context.logo_url} alt="" className="h-[2.295rem] w-[2.295rem] rounded-full object-cover" />
+            <img src={context.logo_url} alt={context.tenant_name} className="h-10 w-10 rounded-full object-cover" />
           ) : (
-            <span className="flex h-[2.295rem] w-[2.295rem] items-center justify-center rounded-full bg-guest-accent text-sm font-semibold text-guest-accent-text">
-              {(context?.tenant_name ?? "S").charAt(0)}
-            </span>
+            <img src="/images/brand/logo.png" alt="Sweet1NE" className="h-10 w-10 rounded-full bg-guest-accent object-contain p-1" />
           )}
 
-          <div className="min-w-0 flex-1">
-            <p className="truncate font-display text-lg leading-tight">
-              {context?.tenant_name ?? "Menu"}
-            </p>
-            {context && (
-              <p className="truncate text-xs font-medium text-guest-accent">
-                Table {context.table_number}
-                {context.region && ` · ${context.region}`} · {context.branch_name}
-              </p>
-            )}
-          </div>
+          <span className="flex-1" />
 
+          <button
+            onClick={() => showFavourites(!favouritesOnly)}
+            aria-label={favouritesOnly ? "Show the whole menu" : "Show my favourites"}
+            aria-pressed={favouritesOnly}
+            className={`${ICON_BUTTON} ${favouritesOnly ? "!border-guest-accent !bg-guest-accent !text-guest-accent-text" : ""}`}
+          >
+            <Heart size={17} fill={favouritesOnly ? "currentColor" : "none"} />
+            {favourites.length > 0 && !favouritesOnly && (
+              <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-guest-accent px-1 text-[10px] font-semibold text-guest-accent-text">
+                {favourites.length}
+              </span>
+            )}
+          </button>
           <ThemeToggle theme={theme} onToggle={toggle} />
         </div>
+
+        {tilesGone && !query && !favouritesOnly && mains.length > 0 && (
+          <nav aria-label="Menu categories" className="absolute inset-x-0 top-full border-b border-guest-border bg-guest-bg">
+            <ScrollRow className="no-scrollbar mx-auto flex max-w-6xl gap-5 overflow-x-auto px-4 sm:px-6 lg:px-8">
+              {mains.map((main) => {
+                const active = main.id === activeMain;
+                return (
+                  <button
+                    key={main.id}
+                    onClick={() => pickFromPinned(main.id)}
+                    aria-pressed={active}
+                    className={`shrink-0 border-b-2 py-2.5 text-[11px] font-semibold uppercase tracking-wide ${
+                      active ? "border-guest-accent text-guest-accent" : "border-transparent text-guest-muted"
+                    }`}
+                  >
+                    {main.name}
+                  </button>
+                );
+              })}
+            </ScrollRow>
+          </nav>
+        )}
       </header>
+
+      <MenuDrawer
+        open={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        logoUrl={context?.logo_url ?? null}
+        tenantName={context?.tenant_name ?? "Sweet1NE"}
+        tableLine={
+          context
+            ? `Table ${context.table_number}${context.region ? ` · ${context.region}` : ""} · ${context.branch_name}`
+            : null
+        }
+        favouritesCount={favourites.length}
+        orderStatus={orderActive ? (order!.status === "completed" ? "Completed" : (TRACK_STEPS[currentStepIndex]?.label ?? null)) : null}
+        onMenu={() => {
+          setDrawerOpen(false);
+          showFavourites(false);
+          setActiveSub(null);
+        }}
+        onOrder={() => {
+          setDrawerOpen(false);
+          setPanel("order");
+        }}
+        onFavourites={() => {
+          setDrawerOpen(false);
+          showFavourites(true);
+        }}
+        onFeedback={() => {
+          setDrawerOpen(false);
+          setPanel("feedback");
+        }}
+      />
+      {panel && (
+        <GuestPanel
+          kind={panel}
+          onClose={() => setPanel(null)}
+          onSendFeedback={
+            isStaffPreview
+              ? null
+              : async (rating, comment) => {
+                  await publicFetch(`/public/feedback?qr_token=${qrToken}`, {
+                    method: "POST",
+                    body: JSON.stringify({ rating, comment: comment || null, guest_id: getGuestId() }),
+                  });
+                  trackQrEvent(qrToken, { type: "cta_click", path: "/order#feedback-sent" });
+                }
+          }
+        >
+          {panel === "order" &&
+            (orderActive ? (
+              <OrderTracker
+                order={order!}
+                money={money}
+                open
+                alwaysOpen
+                onToggle={() => {}}
+                onAddMore={() => {
+                  setPanel(null);
+                  setAddingMore(true);
+                  showFavourites(false);
+                }}
+                onCancel={() => {
+                  setPanel(null);
+                  cancelOrder();
+                }}
+                canStillChange={canStillChange}
+                currentStepIndex={currentStepIndex}
+                prepMin={context?.prep_minutes_min ?? 15}
+                prepMax={context?.prep_minutes_max ?? 25}
+              />
+            ) : (
+              <div className="mb-5 rounded-2xl border border-dashed border-guest-border p-8 text-center">
+                <ReceiptText size={26} className="mx-auto text-guest-muted" />
+                <p className="mt-3 text-sm text-guest-muted">No order yet. Once you send one, you can follow it here.</p>
+              </div>
+            ))}
+        </GuestPanel>
+      )}
 
       <main className="mx-auto max-w-6xl px-4 pb-40 pt-7 sm:px-6 lg:px-8">
         {error && (
@@ -610,26 +871,39 @@ export default function GuestOrderPage({
             )}
 
             {/* Search */}
-            <div className="relative mb-4">
-              <Search
-                size={17}
-                className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-guest-muted"
-              />
-              <input
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && trackSearch(query)}
-                placeholder="Search the menu"
-                className="h-12 w-full rounded-xl border border-guest-border bg-guest-card pl-11 pr-4 text-base outline-none placeholder:text-guest-muted focus:border-guest-accent"
-              />
+            <div className="mb-4 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => changeView(viewMode === "grid" ? "list" : "grid")}
+                aria-label={viewMode === "grid" ? "Switch to list view" : "Switch to grid view"}
+                title={viewMode === "grid" ? "List view" : "Grid view"}
+                className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-guest-border bg-guest-card text-guest-muted transition-colors hover:text-guest-text"
+              >
+                {viewMode === "grid" ? <List size={19} /> : <LayoutGrid size={19} />}
+              </button>
+              <div className="relative flex-1">
+                <Search
+                  size={17}
+                  className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-guest-muted"
+                />
+                <input
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  onKeyDown={(e) => e.key === "Enter" && trackSearch(query)}
+                  placeholder="Search the menu"
+                  className="h-12 w-full rounded-xl border border-guest-border bg-guest-card pl-11 pr-4 text-base outline-none placeholder:text-guest-muted focus:border-guest-accent"
+                />
+              </div>
             </div>
 
-            {/* Categories — sticky just under the header, so switching
-                category never means scrolling back up to find the tabs. */}
-            {!query && mains.length > 0 && (
-              <ScrollRow className="no-scrollbar sticky top-[64px] z-10 -mx-4 mb-3 flex gap-2 overflow-x-auto bg-guest-bg px-4 pb-1 pt-2 sm:mx-0 sm:flex-wrap sm:px-0">
+            {/* Categories — picture tiles, one per main category. The picture is
+                the first dish photo in that category; none yet gets the placeholder. */}
+            <div ref={tilesRef}>
+            {!query && !favouritesOnly && mains.length > 0 && (
+              <ScrollRow className="no-scrollbar -mx-4 mb-5 flex gap-3 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0">
                 {mains.map((main) => {
                   const active = main.id === activeMain;
+                  const cover = categoryCovers[main.id];
                   return (
                     <button
                       key={main.id}
@@ -637,20 +911,43 @@ export default function GuestOrderPage({
                         setActiveMain(main.id);
                         setActiveSub(null);
                       }}
-                      className={`shrink-0 rounded-full px-4 py-2.5 text-sm font-medium transition-colors ${
-                        active
-                          ? "bg-guest-accent text-guest-accent-text"
-                          : "border border-guest-border bg-guest-card text-guest-muted"
-                      }`}
+                      aria-pressed={active}
+                      className="flex w-24 shrink-0 flex-col items-center gap-1.5 text-center"
                     >
-                      {main.name}
+                      <span
+                        className={`block aspect-[3/2] w-full overflow-hidden rounded-xl bg-guest-elevated ring-2 transition ${
+                          active ? "ring-guest-accent" : "ring-transparent opacity-70"
+                        }`}
+                      >
+                        {cover ? (
+                          <img src={cover} alt="" className="h-full w-full object-cover" />
+                        ) : (
+                          <span className="grid h-full w-full place-items-center text-guest-accent/60">
+                            <UtensilsCrossed size={22} strokeWidth={1.5} />
+                          </span>
+                        )}
+                      </span>
+                      <span
+                        className={`line-clamp-2 text-[10px] font-semibold uppercase leading-tight tracking-wide ${
+                          active ? "text-guest-accent" : "text-guest-muted"
+                        }`}
+                      >
+                        {main.name}
+                      </span>
                     </button>
                   );
                 })}
               </ScrollRow>
             )}
+            </div>
 
-            {!query && visibleSubs.length > 0 && (
+            {(query || favouritesOnly) && (
+              <h2 className="mb-3 font-display text-xl font-bold uppercase tracking-wide">
+                {query ? "Search results" : "Favourites"}
+              </h2>
+            )}
+
+            {!query && !favouritesOnly && visibleSubs.length > 0 && (
               <ScrollRow className="no-scrollbar -mx-4 mb-5 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0">
                 <button
                   onClick={() => setActiveSub(null)}
@@ -693,10 +990,14 @@ export default function GuestOrderPage({
               </div>
             ) : visibleItems.length === 0 ? (
               <p className="py-16 text-center text-sm text-guest-muted">
-                {query ? "Nothing matches that search." : "Nothing here just yet."}
+                {query
+                  ? "Nothing matches that search."
+                  : favouritesOnly
+                    ? "No favourites yet. Tap the heart on a dish to save it."
+                    : "Nothing here just yet."}
               </p>
             ) : (
-              <ul className="space-y-3 md:grid md:grid-cols-2 md:gap-3 md:space-y-0">
+              <ul className={viewMode === "grid" ? "grid grid-cols-2 gap-3 md:grid-cols-3" : "flex flex-col gap-3 md:grid md:grid-cols-2"}>
                 {visibleItems.map((item) => {
                   const qty = cart[item.id] ?? 0;
                   const discounted = item.promo_price != null;
@@ -705,31 +1006,65 @@ export default function GuestOrderPage({
                   return (
                     <li
                       key={item.id}
-                      className={`flex gap-3 rounded-2xl border bg-guest-card p-3 ${
-                        discounted ? "border-guest-accent/50" : "border-guest-border"
-                      }`}
+                      className={`guest-card flex overflow-hidden rounded-2xl border bg-guest-card ${
+                        viewMode === "grid" ? "flex-col" : "flex-row"
+                      } ${discounted ? "border-guest-accent/60" : "border-guest-border"}`}
                     >
-                      <button
-                        type="button"
-                        onClick={() => gallery.length > 0 && openDetail(item)}
-                        aria-label={gallery.length > 0 ? `See photos of ${item.title}` : undefined}
-                        className={`relative h-24 w-24 shrink-0 self-start overflow-hidden rounded-full bg-guest-elevated ring-1 ring-guest-border ${
-                          gallery.length > 0 ? "cursor-pointer" : "cursor-default"
+                      <div
+                        className={`relative overflow-hidden bg-guest-elevated ${
+                          viewMode === "grid" ? "aspect-[4/3] w-full" : "min-h-[8.5rem] w-32 shrink-0 sm:w-40"
                         }`}
                       >
-                        <ItemThumb gallery={gallery} title={item.title} />
-
+                        <button
+                          type="button"
+                          onClick={() => gallery.length > 0 && openDetail(item)}
+                          aria-label={gallery.length > 0 ? `See photos of ${item.title}` : undefined}
+                          className={`absolute inset-0 block h-full w-full ${
+                            gallery.length > 0 ? "cursor-pointer" : "cursor-default"
+                          }`}
+                        >
+                          <ItemThumb gallery={gallery} />
+                        </button>
                         {discounted && (
-                          <span className="absolute bottom-1.5 left-1/2 -translate-x-1/2 rounded-full bg-guest-accent px-2 py-0.5 text-[10px] font-semibold text-guest-accent-text">
+                          <span className="pointer-events-none absolute left-2 top-2 rounded-full bg-guest-accent px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-guest-accent-text">
                             Offer
                           </span>
                         )}
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => toggleFavourite(item.id)}
+                          aria-label={favourites.includes(item.id) ? `Remove ${item.title} from favourites` : `Add ${item.title} to favourites`}
+                          aria-pressed={favourites.includes(item.id)}
+                          className={`absolute right-2 top-2 flex h-8 w-8 items-center justify-center rounded-full transition-colors ${
+                            favourites.includes(item.id)
+                              ? "bg-guest-accent text-guest-accent-text"
+                              : "bg-black/45 text-white"
+                          }`}
+                        >
+                          <Heart size={15} fill={favourites.includes(item.id) ? "currentColor" : "none"} />
+                        </button>
+                      </div>
 
-                      <div className="flex min-w-0 flex-1 flex-col">
-                        <h3 className="font-display text-base leading-snug">{item.title}</h3>
+                      <div className="flex min-w-0 flex-1 flex-col p-3">
+                        <h3 className="font-display text-[15px] font-semibold leading-snug">{item.title}</h3>
+
+                        {discounted ? (
+                          <p className="mt-1 flex items-baseline gap-2">
+                            <span className="text-sm font-semibold tabular-nums text-guest-accent">
+                              {money.format(item.promo_price!)}
+                            </span>
+                            <span className="text-xs tabular-nums text-guest-muted line-through">
+                              {money.format(item.price)}
+                            </span>
+                          </p>
+                        ) : (
+                          <p className="mt-1 text-sm font-semibold tabular-nums text-guest-accent">
+                            {money.format(item.price)}
+                          </p>
+                        )}
+
                         {item.description && (
-                          <p className="mt-1 line-clamp-2 text-sm text-guest-muted">
+                          <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-guest-muted">
                             {item.description}
                           </p>
                         )}
@@ -741,7 +1076,7 @@ export default function GuestOrderPage({
                             {item.promo_titles.map((promoTitle) => (
                               <span
                                 key={promoTitle}
-                                className="rounded-full bg-guest-accent px-2 py-0.5 text-[11px] font-medium text-guest-accent-text"
+                                className="rounded-full bg-guest-accent px-2 py-0.5 text-[10px] font-medium text-guest-accent-text"
                               >
                                 {promoTitle}
                               </span>
@@ -749,7 +1084,7 @@ export default function GuestOrderPage({
                             {item.dietary_tags.map((tag) => (
                               <span
                                 key={tag}
-                                className="rounded-full bg-guest-elevated px-2 py-0.5 text-[11px] text-guest-muted"
+                                className="rounded-full bg-guest-elevated px-2 py-0.5 text-[10px] text-guest-muted"
                               >
                                 {tag.replace(/_/g, " ")}
                               </span>
@@ -757,7 +1092,7 @@ export default function GuestOrderPage({
                             {item.allergen_tags.map((tag) => (
                               <span
                                 key={tag}
-                                className="rounded-full bg-guest-accent-soft px-2 py-0.5 text-[11px] text-guest-accent"
+                                className="rounded-full bg-guest-accent-soft px-2 py-0.5 text-[10px] text-guest-accent"
                               >
                                 {tag.replace(/_/g, " ")}
                               </span>
@@ -765,37 +1100,20 @@ export default function GuestOrderPage({
                           </div>
                         )}
 
-                        <div className="mt-auto flex items-center justify-between gap-3 pt-3">
-                          {discounted ? (
-                            <span className="flex items-baseline gap-2">
-                              <span className="font-semibold tabular-nums text-guest-accent">
-                                {money.format(item.promo_price!)}
-                              </span>
-                              <span className="text-xs tabular-nums text-guest-muted line-through">
-                                {money.format(item.price)}
-                              </span>
-                            </span>
-                          ) : (
-                            <span className="font-semibold tabular-nums">
-                              {money.format(item.price)}
-                            </span>
-                          )}
-
+                        <div className="mt-auto pt-3">
                           {qty > 0 ? (
-                            <div className="flex items-center gap-1 rounded-full border border-guest-border p-1">
+                            <div className="flex items-center justify-between rounded-full border border-guest-border p-1">
                               <button
                                 onClick={() => change(item.id, -1)}
-                                aria-label="Remove one"
+                                aria-label={`Remove one ${item.title}`}
                                 className="flex h-8 w-8 items-center justify-center rounded-full text-guest-muted"
                               >
                                 <Minus size={16} />
                               </button>
-                              <span className="w-5 text-center text-sm font-medium tabular-nums">
-                                {qty}
-                              </span>
+                              <span className="text-sm font-medium tabular-nums">{qty}</span>
                               <button
                                 onClick={() => change(item.id, 1)}
-                                aria-label="Add one"
+                                aria-label={`Add one ${item.title}`}
                                 className="flex h-8 w-8 items-center justify-center rounded-full bg-guest-accent text-guest-accent-text"
                               >
                                 <Plus size={16} />
@@ -804,7 +1122,8 @@ export default function GuestOrderPage({
                           ) : (
                             <button
                               onClick={() => change(item.id, 1)}
-                              className="rounded-full bg-guest-accent px-4 py-2 text-sm font-medium text-guest-accent-text"
+                              aria-label={`Add ${item.title}`}
+                              className="w-full rounded-full bg-guest-accent py-2 text-sm font-medium text-guest-accent-text"
                             >
                               Add
                             </button>
@@ -1171,6 +1490,10 @@ export default function GuestOrderPage({
         </div>
       )}
 
+      {!sheetStep && !detailItem && !drawerOpen && !panel && !showSignIn && (
+        <ScrollArrow raised={cartCount > 0} />
+      )}
+
       {detailItem && (
         <DishCarousel
           item={detailItem}
@@ -1183,14 +1506,57 @@ export default function GuestOrderPage({
   );
 }
 
-/** The item row's own thumbnail — cycles through every photo on its own,
-   same pace as the full-screen DishCarousel below, so a dish with several
-   pictures shows them all without the guest needing to tap it open first. */
-function ItemThumb({ gallery, title }: { gallery: string[]; title: string }) {
+/** A floating shortcut: down while the guest is in the top half of the page,
+   up once they're in the bottom half. Hidden when there's nothing to scroll. */
+function ScrollArrow({ raised }: { raised: boolean }) {
+  const [direction, setDirection] = useState<"up" | "down" | null>(null);
+
+  useEffect(() => {
+    const check = () => {
+      const room = document.documentElement.scrollHeight - window.innerHeight;
+      setDirection(room < 200 ? null : window.scrollY > room / 2 ? "up" : "down");
+    };
+    window.addEventListener("scroll", check, { passive: true });
+    window.addEventListener("resize", check);
+    // Also fires once straight away, and whenever the list grows or shrinks.
+    const observer = new ResizeObserver(check);
+    observer.observe(document.body);
+    return () => {
+      window.removeEventListener("scroll", check);
+      window.removeEventListener("resize", check);
+      observer.disconnect();
+    };
+  }, []);
+
+  if (!direction) return null;
+  return (
+    <button
+      type="button"
+      onClick={() =>
+        window.scrollTo({
+          top: direction === "up" ? 0 : document.documentElement.scrollHeight,
+          behavior: "smooth",
+        })
+      }
+      aria-label={direction === "up" ? "Back to the top" : "Go to the bottom"}
+      className={`fixed right-4 z-30 flex h-11 w-11 items-center justify-center rounded-full border border-guest-border bg-guest-card text-guest-accent shadow-lg transition-all ${
+        raised ? "bottom-24 lg:bottom-5" : "bottom-5"
+      }`}
+    >
+      {direction === "up" ? <ArrowUp size={20} /> : <ArrowDown size={20} />}
+    </button>
+  );
+}
+
+/** The card's photo. Cycles through every picture on its own (paused for
+   guests who ask their phone to reduce motion); a dish with no photo yet
+   gets a plate-and-cutlery placeholder instead of an empty box. */
+function ItemThumb({ gallery }: { gallery: string[]; title?: string }) {
   const [index, setIndex] = useState(0);
 
   useEffect(() => {
     if (gallery.length < 2) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const timer = setInterval(() => {
       setIndex((i) => (i + 1) % gallery.length);
     }, 3500);
@@ -1198,17 +1564,13 @@ function ItemThumb({ gallery, title }: { gallery: string[]; title: string }) {
   }, [gallery]);
 
   const src = gallery[Math.min(index, gallery.length - 1)];
-  // No photo yet: the dish's first letter fills the circle instead of leaving it empty.
   if (!src) {
-    const letter = (title.match(/[A-Za-z0-9]/)?.[0] ?? "•").toUpperCase();
     return (
-      <span className="grid h-full w-full place-items-center font-display text-4xl text-guest-accent">
-        {letter}
+      <span className="grid h-full w-full place-items-center bg-guest-accent-soft text-guest-accent/60">
+        <UtensilsCrossed size={44} strokeWidth={1.25} />
       </span>
     );
   }
-
-  // Fills the round frame; the photo just changes, no counter on it.
   return <img src={src} alt="" className="h-full w-full object-cover" />;
 }
 
@@ -1436,6 +1798,217 @@ function OrderTracker({
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------- */
+
+/** The slide-in menu from the header's left-hand button: logo first, then
+   favourites and feedback, each sliding in a beat after the last. */
+function MenuDrawer({
+  open,
+  onClose,
+  logoUrl,
+  tenantName,
+  tableLine,
+  favouritesCount,
+  orderStatus,
+  onMenu,
+  onOrder,
+  onFavourites,
+  onFeedback,
+}: {
+  open: boolean;
+  onClose: () => void;
+  logoUrl: string | null;
+  tenantName: string;
+  tableLine: string | null;
+  favouritesCount: number;
+  orderStatus: string | null;
+  onMenu: () => void;
+  onOrder: () => void;
+  onFavourites: () => void;
+  onFeedback: () => void;
+}) {
+  const rows = [
+    { label: "Menu", note: null, icon: BookOpen, onClick: onMenu },
+    { label: "Track order", note: orderStatus, icon: ReceiptText, onClick: onOrder },
+    { label: "Favourites", note: favouritesCount > 0 ? String(favouritesCount) : null, icon: Heart, onClick: onFavourites },
+    { label: "Feedback", note: null, icon: MessageSquare, onClick: onFeedback },
+  ];
+
+  return (
+    <div
+      className={`fixed inset-0 z-50 ${open ? "" : "pointer-events-none"}`}
+      aria-hidden={!open}
+      inert={!open}
+    >
+      <div
+        className={`absolute inset-0 bg-black/50 transition-opacity duration-300 ${open ? "opacity-100" : "opacity-0"}`}
+        onClick={onClose}
+      />
+      <aside
+        role="dialog"
+        aria-label="Menu"
+        className={`absolute left-0 top-0 flex h-full w-[82%] max-w-xs flex-col border-r border-guest-border bg-guest-card shadow-2xl transition-transform duration-300 ease-out ${
+          open ? "translate-x-0" : "-translate-x-full"
+        }`}
+      >
+        <div className="flex items-start justify-between px-5 pb-4 pt-5">
+          <div
+            className={`transition-all duration-300 ${open ? "scale-100 opacity-100" : "scale-90 opacity-0"}`}
+            style={{ transitionDelay: open ? "150ms" : "0ms" }}
+          >
+            {logoUrl ? (
+              <img src={logoUrl} alt={tenantName} className="h-16 w-16 rounded-full object-cover" />
+            ) : (
+              <img src="/images/brand/logo.png" alt="Sweet1NE" className="h-16 w-16 rounded-full bg-guest-accent object-contain p-2" />
+            )}
+          </div>
+          <button
+            onClick={onClose}
+            aria-label="Close menu"
+            className="flex h-10 w-10 items-center justify-center rounded-full text-guest-muted"
+          >
+            <X size={20} />
+          </button>
+        </div>
+
+        <nav className="flex flex-col gap-1 border-t border-guest-border px-3 pt-4">
+          {rows.map((row, i) => (
+            <button
+              key={row.label}
+              onClick={row.onClick}
+              className={`flex items-center gap-3 rounded-xl px-3 py-3.5 text-left transition-all duration-300 hover:bg-guest-accent-soft ${
+                open ? "translate-x-0 opacity-100" : "-translate-x-6 opacity-0"
+              }`}
+              style={{ transitionDelay: open ? `${220 + i * 80}ms` : "0ms" }}
+            >
+              <span className="flex h-10 w-10 items-center justify-center rounded-full bg-guest-accent-soft text-guest-accent">
+                <row.icon size={18} />
+              </span>
+              <span className="flex-1 text-base font-medium">{row.label}</span>
+              {row.note && (
+                <span className="rounded-full bg-guest-accent px-2 py-0.5 text-xs font-semibold text-guest-accent-text">
+                  {row.note}
+                </span>
+              )}
+            </button>
+          ))}
+        </nav>
+
+        {tableLine && (
+          <p className="mt-auto border-t border-guest-border px-5 py-4 text-xs text-guest-muted">{tableLine}</p>
+        )}
+      </aside>
+    </div>
+  );
+}
+
+/** The bottom sheet behind the side menu's Track order and Feedback. */
+function GuestPanel({
+  kind,
+  onClose,
+  onSendFeedback,
+  children,
+}: {
+  kind: "feedback" | "order";
+  onClose: () => void;
+  /** null in a staff preview, where nothing is sent. */
+  onSendFeedback: ((rating: number, comment: string) => Promise<void>) | null;
+  children?: React.ReactNode;
+}) {
+  const [rating, setRating] = useState(0);
+  const [comment, setComment] = useState("");
+  const [sending, setSending] = useState(false);
+  const [sent, setSent] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const title = kind === "feedback" ? "Feedback" : "Your order";
+
+  async function send() {
+    if (!onSendFeedback || !rating) return;
+    setSending(true);
+    setProblem(null);
+    try {
+      await onSendFeedback(rating, comment.trim());
+      setSent(true);
+    } catch (err) {
+      setProblem(err instanceof Error ? err.message : "We couldn't send that. Please try again.");
+    } finally {
+      setSending(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-40 flex items-end justify-center sm:items-center">
+      <div className="absolute inset-0 bg-black/50" onClick={onClose} />
+      <div
+        role="dialog"
+        aria-label={title}
+        className="relative max-h-[88vh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-guest-border bg-guest-card sm:rounded-3xl"
+      >
+        <div className="flex items-center justify-between px-5 py-4">
+          <h2 className="font-display text-xl">{title}</h2>
+          <button onClick={onClose} aria-label="Close" className="flex h-9 w-9 items-center justify-center rounded-full text-guest-muted">
+            <X size={18} />
+          </button>
+        </div>
+
+        {kind === "order" ? (
+          <div className="px-5 pb-1">{children}</div>
+        ) : sent ? (
+          <div className="space-y-4 px-5 pb-6 text-center" role="status">
+            <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-guest-accent text-guest-accent-text">
+              <Check size={26} />
+            </span>
+            <p className="text-base">Thank you — your feedback has been sent.</p>
+            <button onClick={onClose} className="w-full rounded-xl bg-guest-accent py-4 text-base font-semibold text-guest-accent-text">
+              Done
+            </button>
+          </div>
+        ) : (
+          <div className="space-y-4 px-5 pb-6">
+            <p className="text-center text-sm text-guest-muted">How is everything so far?</p>
+            <div className="flex justify-center gap-1" role="radiogroup" aria-label="Star rating">
+              {[1, 2, 3, 4, 5].map((n) => (
+                <button
+                  key={n}
+                  role="radio"
+                  aria-checked={rating === n}
+                  aria-label={`${n} out of 5 stars`}
+                  onClick={() => setRating(n)}
+                  className={`flex h-12 w-12 items-center justify-center rounded-full transition-transform active:scale-90 ${
+                    n <= rating ? "text-guest-accent" : "text-guest-muted"
+                  }`}
+                >
+                  <Star size={32} strokeWidth={1.5} fill={n <= rating ? "currentColor" : "none"} />
+                </button>
+              ))}
+            </div>
+            <textarea
+              rows={4}
+              maxLength={1000}
+              value={comment}
+              onChange={(e) => setComment(e.target.value)}
+              aria-label="Comment"
+              placeholder="Tell us more (optional)"
+              className="w-full resize-none rounded-xl border border-guest-border bg-guest-bg px-4 py-3 text-base outline-none placeholder:text-guest-muted focus:border-guest-accent"
+            />
+            {problem && <p role="alert" className="text-center text-sm text-guest-accent">{problem}</p>}
+            <button
+              onClick={send}
+              disabled={!rating || sending || !onSendFeedback}
+              className="w-full rounded-xl bg-guest-accent py-4 text-base font-semibold text-guest-accent-text disabled:opacity-50"
+            >
+              {sending ? "Sending…" : "Send feedback"}
+            </button>
+            <p className="text-center text-xs text-guest-muted">
+              {!onSendFeedback ? "Preview only — nothing is sent." : rating ? "" : "Tap a star to rate."}
+            </p>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
