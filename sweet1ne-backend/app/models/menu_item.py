@@ -48,6 +48,10 @@ class MenuItem(Base):
     # only when this specific dish needs to fire at the other station
     # (e.g. a kitchen-made garnish on an otherwise Bar drink).
     prep_station_override: Mapped[str | None] = mapped_column(String)
+    # Per serving. None means "not given" and nothing is shown to guests.
+    calories: Mapped[int | None] = mapped_column(Integer)
+    # False until the kitchen has checked the figure; guests see "≈" meanwhile.
+    calories_verified: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
 
     sub_category: Mapped["SubCategory"] = relationship(back_populates="menu_items")
     order_items: Mapped[list["OrderItem"]] = relationship(back_populates="menu_item")

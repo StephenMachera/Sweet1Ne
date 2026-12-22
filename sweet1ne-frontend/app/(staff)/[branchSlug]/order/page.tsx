@@ -36,6 +36,7 @@ import {
 import { useGuestTheme, ThemeToggle } from "@/components/guest/guest-theme";
 import { GuestSignInOverlay } from "@/components/site/guest-signin-overlay";
 import { effectivePrice } from "@/lib/pricing";
+import { kcalText } from "@/lib/calories";
 import { getGuestId } from "@/lib/guest-id";
 import {
   BANNER_POSITION_COORDS,
@@ -83,6 +84,8 @@ type MenuItem = {
   is_available: boolean;
   dietary_tags: string[];
   allergen_tags: string[];
+  calories: number | null;
+  calories_verified: boolean;
   /** Set when an active promotion applies — this is what will be charged. */
   promo_price: number | null;
   promo_titles: string[];
@@ -1069,6 +1072,9 @@ export default function GuestOrderPage({
                             {item.description}
                           </p>
                         )}
+                        {kcalText(item) && (
+                          <p className="mt-1 text-[11px] tabular-nums text-guest-muted">{kcalText(item)}</p>
+                        )}
 
                         {(item.promo_titles.length > 0 ||
                           item.dietary_tags.length > 0 ||
@@ -1211,9 +1217,14 @@ export default function GuestOrderPage({
             )}
           </aside>
         </div>
-        {(context?.allergen_notice || context?.food_hygiene_rating != null) && (
+        {(context?.allergen_notice || context?.food_hygiene_rating != null || items.some((i) => i.calories != null)) && (
           <div className="mt-8 rounded-xl border border-guest-border bg-guest-elevated px-4 py-3">
             {context?.allergen_notice && <p className="text-sm text-guest-muted">{context.allergen_notice}</p>}
+            {items.some((i) => i.calories != null) && (
+              <p className="mt-2 text-xs text-guest-muted">
+                Calories are per serving. A “≈” means an estimate.
+              </p>
+            )}
             {context?.food_hygiene_rating != null && (
               <p className="mt-2 text-xs text-guest-muted">
                 Food hygiene rating: {context.food_hygiene_rating} out of 5
@@ -1645,6 +1656,7 @@ function DishCarousel({
         <div className="p-5">
           <h3 className="font-display text-lg">{item.title}</h3>
           {item.description && <p className="mt-1 text-sm text-guest-muted">{item.description}</p>}
+          {kcalText(item) && <p className="mt-1 text-xs tabular-nums text-guest-muted">{kcalText(item)}</p>}
         </div>
       </div>
     </div>

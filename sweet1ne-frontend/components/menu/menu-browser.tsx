@@ -36,6 +36,9 @@ export type MenuItem = {
   /** None means "use this dish's category station" (MainCategory.prep_station)
    *  — set only when this specific dish fires at the other station. */
   prep_station_override: string | null;
+  /** Per serving; null when not given. */
+  calories: number | null;
+  calories_verified: boolean;
   /** Set when an active promotion applies — this is what will be charged. */
   promo_price: number | null;
   promo_titles: string[];

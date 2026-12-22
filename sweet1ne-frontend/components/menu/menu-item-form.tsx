@@ -9,7 +9,7 @@ import type { MainCategory, SubCategory, MenuItem } from "./menu-browser";
 const MEDIA_PAGE_SIZE = 9; // 3x3 — same grid shape as the event composer's gallery
 const MAX_PICTURES = 5; // the guest phone's carousel caps here
 
-const DIETARY = ["vegetarian", "vegan", "gluten_free", "dairy_free", "halal", "low_calorie"];
+const DIETARY = ["vegetarian", "vegan", "gluten_free", "dairy_free", "halal", "low_calorie", "seafood", "spicy", "sharing", "alcohol"];
 const ALLERGENS = ["nuts", "peanuts", "dairy", "eggs", "gluten", "shellfish", "soy", "sesame"];
 
 function TagPicker({
@@ -100,6 +100,8 @@ export function MenuItemForm({
   const [subId, setSubId] = useState(item?.sub_category_id ?? "");
   const [dietary, setDietary] = useState<string[]>(item?.dietary_tags ?? []);
   const [allergens, setAllergens] = useState<string[]>(item?.allergen_tags ?? []);
+  const [calories, setCalories] = useState(item?.calories != null ? String(item.calories) : "");
+  const [caloriesVerified, setCaloriesVerified] = useState(item?.calories_verified ?? false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [internalDraft, setInternalDraft] = useState<MenuItemDraft>(() => emptyDraft(item));
@@ -154,6 +156,9 @@ export function MenuItemForm({
         pictures,
         dietary_tags: dietary,
         allergen_tags: allergens,
+        calories: calories.trim() === "" ? null : Number(calories),
+        // A figure nobody entered can't have been checked.
+        calories_verified: calories.trim() === "" ? false : caloriesVerified,
         prep_station_override: stationOverride || null,
       };
 
@@ -305,6 +310,31 @@ export function MenuItemForm({
             onChange={(e) => onDraftChange({ price: e.target.value })}
           />
         </label>
+
+        <label>
+          Calories per serving (kcal)
+          <input
+            type="number"
+            min="0"
+            max="10000"
+            step="1"
+            inputMode="numeric"
+            value={calories}
+            onChange={(e) => setCalories(e.target.value)}
+            placeholder="Leave empty to show none"
+          />
+        </label>
+        {calories.trim() !== "" && (
+          <label className="mb-3 flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={caloriesVerified}
+              onChange={(e) => setCaloriesVerified(e.target.checked)}
+              style={{ width: "auto" }}
+            />
+            <span>Kitchen has checked this figure (guests see it without “≈”)</span>
+          </label>
+        )}
 
         <label>
           Preparation
