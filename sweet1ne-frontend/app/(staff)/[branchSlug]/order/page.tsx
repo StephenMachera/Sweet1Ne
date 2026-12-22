@@ -1217,17 +1217,12 @@ export default function GuestOrderPage({
             )}
           </aside>
         </div>
-        {(context?.allergen_notice || context?.food_hygiene_rating != null || items.some((i) => i.calories != null)) && (
+        {(context?.allergen_notice || items.some((i) => i.calories != null)) && (
           <div className="mt-8 rounded-xl border border-guest-border bg-guest-elevated px-4 py-3">
             {context?.allergen_notice && <p className="text-sm text-guest-muted">{context.allergen_notice}</p>}
             {items.some((i) => i.calories != null) && (
-              <p className="mt-2 text-xs text-guest-muted">
+              <p className={`text-xs text-guest-muted ${context?.allergen_notice ? "mt-2" : ""}`}>
                 Calories are per serving. A “≈” means an estimate.
-              </p>
-            )}
-            {context?.food_hygiene_rating != null && (
-              <p className="mt-2 text-xs text-guest-muted">
-                Food hygiene rating: {context.food_hygiene_rating} out of 5
               </p>
             )}
           </div>

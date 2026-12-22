@@ -274,7 +274,7 @@ export default function AdminSettingsPage() {
               />
             </Field>
 
-            <Field label="Food hygiene rating" htmlFor="hygiene" hint="Shown under the allergen notice on the customer menu.">
+            <Field label="Food hygiene rating" htmlFor="hygiene" hint="Kept on record. It is no longer shown on the customer menu.">
               <select
                 id="hygiene"
                 value={value("food_hygiene_rating") ?? ""}
