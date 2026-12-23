@@ -396,3 +396,11 @@ def as_staff(client, db):
 
     yield _login
     fastapi_app.dependency_overrides.pop(get_current_staff, None)
+
+@pytest.fixture(autouse=True)
+def _turnstile_off(monkeypatch):
+    """The real .env may hold a Turnstile secret; tests have no widget to pass
+    it, so they run with the check off. A test that wants it on sets its own."""
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "TURNSTILE_SECRET_KEY", "")

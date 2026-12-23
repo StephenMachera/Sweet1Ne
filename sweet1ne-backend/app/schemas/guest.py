@@ -11,6 +11,8 @@ class ScanIn(BaseModel):
     device_id: str = Field(min_length=8, max_length=100)
     # The table's qr_token — the same one the menu endpoints use.
     qr_token: uuid.UUID
+    # Cloudflare Turnstile's one-time token; checked in the endpoint.
+    turnstile_token: str = ""
 
 
 class ScanOut(BaseModel):

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { ArrowRight, Check } from "lucide-react";
 import { getGuestId } from "@/lib/guest-id";
+import { TurnstileWidget, turnstileEnabled } from "@/components/site/turnstile-widget";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL!;
 
@@ -29,11 +30,29 @@ export function NewsletterForm({
   const [consent, setConsent] = useState(false);
   const [status, setStatus] = useState<"idle" | "sending" | "done">("idle");
   const [error, setError] = useState<string | null>(null);
+  // Cloudflare's one-time proof that a person is filling this in. Spent by
+  // every submit, so the counter below asks the widget for a new one.
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const [turnstileRound, setTurnstileRound] = useState(0);
+
+  // Returns false (and says why) while the check hasn't finished.
+  function checkTurnstile(): boolean {
+    if (turnstileEnabled && !turnstileToken) {
+      setError("Just a moment — we're checking you're not a robot. Try again in a second. If this keeps happening, turn off any ad-blocker for this site.");
+      return false;
+    }
+    return true;
+  }
+  function spendTurnstile() {
+    setTurnstileToken("");
+    setTurnstileRound((n) => n + 1);
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
     if ((variant === "guest" || variant === "gate") && qrToken) {
+      if (!checkTurnstile()) return;
       await handleScan();
       return;
     }
@@ -41,13 +60,14 @@ export function NewsletterForm({
       setError("Please tick the box so we know it's alright to email you.");
       return;
     }
+    if (!checkTurnstile()) return;
 
     setStatus("sending");
     try {
       const res = await fetch(`${API_URL}/public/newsletter`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, consented: true, source }),
+        body: JSON.stringify({ email, consented: true, source, turnstile_token: turnstileToken }),
       });
       if (!res.ok) {
         // A deliverability/format rejection comes back as a plain string
@@ -61,6 +81,7 @@ export function NewsletterForm({
       if (onSubscribed) setTimeout(onSubscribed, variant === "gate" ? 0 : 1400);
     } catch (err) {
       setStatus("idle");
+      spendTurnstile();
       setError(err instanceof Error && err.message ? err.message : "Something went wrong. Try again in a moment.");
     }
   }
@@ -76,6 +97,7 @@ export function NewsletterForm({
           newsletter_opt_in: consent,
           device_id: getGuestId() ?? crypto.randomUUID(),
           qr_token: qrToken,
+          turnstile_token: turnstileToken,
         }),
       });
       if (!res.ok) {
@@ -92,6 +114,7 @@ export function NewsletterForm({
       if (onSubscribed) setTimeout(onSubscribed, variant === "gate" ? 0 : 1400);
     } catch (err) {
       setStatus("idle");
+      spendTurnstile();
       setError(err instanceof Error && err.message ? err.message : "Something went wrong. Try again in a moment.");
     }
   }
@@ -147,6 +170,7 @@ export function NewsletterForm({
           <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
           <span>Yes, email me about offers and news. Unsubscribe any time.</span>
         </label>
+        <TurnstileWidget onToken={setTurnstileToken} resetKey={turnstileRound} />
         {error && <p className="error" role="alert">{error}</p>}
         <button type="submit" className="book" disabled={status === "sending"}>
           {status === "sending" ? "Joining…" : "Continue"}
@@ -175,6 +199,7 @@ export function NewsletterForm({
           />
           <span>Yes, email me about offers and news. Unsubscribe any time.</span>
         </label>
+        <TurnstileWidget onToken={setTurnstileToken} resetKey={turnstileRound} />
         {error && <p className="text-xs text-red-500">{error}</p>}
         <button
           type="submit"
@@ -226,6 +251,7 @@ export function NewsletterForm({
         </span>
       </label>
 
+      <TurnstileWidget onToken={setTurnstileToken} resetKey={turnstileRound} />
       {error && <p className="text-xs text-[#ffb4ab]">{error}</p>}
     </form>
   );

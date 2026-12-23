@@ -34,3 +34,24 @@ async def verify_turnstile(token: str, remote_ip: str | None = None) -> bool:
         return True
 
     return bool(body.get("success"))
+
+
+def verify_turnstile_sync(token: str, remote_ip: str | None = None) -> bool:
+    """Same check as verify_turnstile, for endpoints that are plain `def`
+    (they run in a worker thread, so a blocking call is fine there)."""
+    if not settings.TURNSTILE_SECRET_KEY:
+        return True
+    if not token:
+        return False
+
+    payload = {"secret": settings.TURNSTILE_SECRET_KEY, "response": token}
+    if remote_ip:
+        payload["remoteip"] = remote_ip
+
+    try:
+        res = httpx.post(VERIFY_URL, data=payload, timeout=5.0)
+        body = res.json()
+    except (httpx.HTTPError, ValueError):
+        return True
+
+    return bool(body.get("success"))

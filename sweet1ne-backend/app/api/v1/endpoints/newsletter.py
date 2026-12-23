@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime, timezone
 
 from email_validator import EmailNotValidError, validate_email
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import StreamingResponse
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
@@ -20,6 +20,7 @@ from app.models.newsletter_subscriber import NewsletterSubscriber
 from app.models.tenant import Tenant
 
 from app.services.email.client import send_email
+from app.services.turnstile import verify_turnstile
 from app.services.lead_import import MAX_FILE_BYTES, ImportFileError, parse_leads
 from app.services.email.templates import newsletter_welcome
 
@@ -56,6 +57,7 @@ def _subscriber_out(r: NewsletterSubscriber) -> SubscriberOut:
 @router.post("/public/newsletter", status_code=204)
 async def subscribe(
     payload: SubscribeIn,
+    request: Request,
     background: BackgroundTasks,
     db: Session = Depends(get_db),
 ):
@@ -64,6 +66,11 @@ async def subscribe(
 
     if is_spam_email(payload.email):
         raise HTTPException(status_code=400, detail=SPAM_EMAIL_MESSAGE)
+
+    # Proof a real browser filled this in. Passes when Turnstile isn't set up.
+    client_ip = request.client.host if request.client else None
+    if not await verify_turnstile(payload.turnstile_token, client_ip):
+        raise HTTPException(status_code=400, detail="We couldn't verify you're human. Please try again.")
 
     # SubscribeIn.email (EmailStr) only checks the format — Pydantic
     # explicitly disables the deliverability check email_validator would

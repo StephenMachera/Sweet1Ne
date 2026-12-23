@@ -23,6 +23,7 @@ from app.models.guest_profile import GuestProfile
 from app.models.guest_session import GuestSession
 from app.models.guest_visit import GuestVisit
 from app.core.config import settings
+from app.services.turnstile import verify_turnstile_sync
 from app.core.utils import SPAM_EMAIL_MESSAGE, is_spam_email, normalise_email
 from app.models.newsletter_subscriber import NewsletterSubscriber
 from app.services.email.client import send_email
@@ -280,11 +281,15 @@ def resume_session(payload: SessionIn, db: Session = Depends(get_db)):
 
 
 @router.post("/scan", response_model=ScanOut)
-def scan(payload: ScanIn, background: BackgroundTasks, db: Session = Depends(get_db)):
+def scan(payload: ScanIn, request: Request, background: BackgroundTasks, db: Session = Depends(get_db)):
     """A guest passed the email step on a table's QR menu. Public: guests have
     no login, and the tenant/branch/table come from the token, never the body."""
     if is_spam_email(payload.email):
         raise HTTPException(status_code=400, detail=SPAM_EMAIL_MESSAGE)
+
+    client_ip = request.client.host if request.client else None
+    if not verify_turnstile_sync(payload.turnstile_token, client_ip):
+        raise HTTPException(status_code=400, detail="We couldn't verify you're human. Please try again.")
 
     table = resolve_branch_from_qr(str(payload.qr_token), db)
     branch = db.get(Branch, table.branch_id)

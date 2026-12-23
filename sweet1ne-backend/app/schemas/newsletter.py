@@ -8,6 +8,8 @@ class SubscribeIn(BaseModel):
     # default; the table QR sign-in step passes its own so the two can be
     # told apart in the stats.
     source: str = "website"
+    # Cloudflare Turnstile's one-time token; checked in the endpoint.
+    turnstile_token: str = ""
 
 
 class SubscriberOut(BaseModel):
