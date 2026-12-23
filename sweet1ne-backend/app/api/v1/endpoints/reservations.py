@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.security import CurrentStaff, require_permission
+from app.core.utils import SPAM_EMAIL_MESSAGE, is_spam_email
 from app.db.session import get_db
 from app.models.branch import Branch
 from app.models.newsletter_subscriber import NewsletterSubscriber
@@ -70,6 +71,9 @@ async def create_reservation(
             branch_name="",
             requested_at=payload.requested_at,
         )
+
+    if is_spam_email(payload.email):
+        raise HTTPException(status_code=400, detail=SPAM_EMAIL_MESSAGE)
 
     if payload.reservation_type not in VALID_TYPES:
         raise HTTPException(status_code=400, detail="Unknown reservation type")

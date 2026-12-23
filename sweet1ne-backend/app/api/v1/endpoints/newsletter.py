@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.security import CurrentStaff, require_permission
+from app.core.utils import SPAM_EMAIL_MESSAGE, is_spam_email
 
 from app.db.session import get_db
 
@@ -60,6 +61,9 @@ async def subscribe(
 ):
     if not payload.consented:
         raise HTTPException(status_code=400, detail="Consent is required.")
+
+    if is_spam_email(payload.email):
+        raise HTTPException(status_code=400, detail=SPAM_EMAIL_MESSAGE)
 
     # SubscribeIn.email (EmailStr) only checks the format — Pydantic
     # explicitly disables the deliverability check email_validator would

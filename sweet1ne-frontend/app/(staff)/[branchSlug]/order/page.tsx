@@ -6,6 +6,7 @@
  * its sidebar and auth checks for this path.
  */
 
+import { DishImage } from "@/components/guest/dish-image";
 import { use, useEffect, useMemo, useRef, useState } from "react";
 import { ScrollRow } from "@/components/ui/scroll-row";
 import { useSearchParams } from "next/navigation";
@@ -923,7 +924,7 @@ export default function GuestOrderPage({
                         }`}
                       >
                         {cover ? (
-                          <img src={cover} alt="" className="h-full w-full object-cover" />
+                          <DishImage src={cover} sizes="160px" className="h-full w-full object-cover" />
                         ) : (
                           <span className="grid h-full w-full place-items-center text-guest-accent/60">
                             <UtensilsCrossed size={22} strokeWidth={1.5} />
@@ -1578,7 +1579,7 @@ function ItemThumb({ gallery }: { gallery: string[]; title?: string }) {
       </span>
     );
   }
-  return <img src={src} alt="" className="h-full w-full object-cover" />;
+  return <DishImage src={src} sizes="(max-width: 640px) 50vw, 240px" className="h-full w-full object-cover" />;
 }
 
 function DishCarousel({
@@ -1612,7 +1613,7 @@ function DishCarousel({
       <div className="relative w-full max-w-lg overflow-hidden rounded-t-3xl border border-guest-border bg-guest-card sm:rounded-3xl">
         <div className="relative aspect-square bg-guest-elevated">
           {gallery[safeIndex] && (
-            <img src={gallery[safeIndex]} alt="" className="h-full w-full object-cover" />
+            <DishImage src={gallery[safeIndex]} sizes="(max-width: 512px) 100vw, 512px" className="h-full w-full object-cover" />
           )}
           <button
             onClick={onClose}

@@ -64,6 +64,9 @@ RUN addgroup -S app && adduser -S app -G app
 COPY --from=build --chown=app:app /app/.next/standalone ./
 COPY --from=build --chown=app:app /app/.next/static ./.next/static
 COPY --from=build --chown=app:app /app/public ./public
+# Resized photos (next/image) are cached here. Created and owned by `app` so a
+# volume mounted on it is writable, and the cache survives redeploys.
+RUN mkdir -p /app/.next/cache && chown -R app:app /app/.next/cache
 USER app
 
 EXPOSE 3000

@@ -45,6 +45,9 @@ const nextConfig: NextConfig = {
   },
 
   images: {
+    // Photo names are random per upload, so a resized copy never goes stale:
+    // keep each for a month rather than Next's default few hours.
+    minimumCacheTTL: 60 * 60 * 24 * 30,
     remotePatterns: [
       {
         protocol: "https",
