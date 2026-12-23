@@ -321,9 +321,10 @@ body.is-gated .home-page .hero-copy {
   }
 
   .home-page .cinema {
-    /* The poster lives in the Supabase storage bucket, not the repo — see
-       cinema.tsx's CDN_BASE. */
-    background: url("https://xqstowkptzyttfibyjhs.supabase.co/storage/v1/object/public/sweet1ne-storage/site/homepage/poster-chingford-1080.jpg")
+    /* The poster lives in the Supabase storage bucket, not the repo, and is
+       fetched through our own domain's cache — see cinema.tsx's CDN_BASE.
+       (Plain `next dev` has no /cdn/, so there the poster just doesn't show.) */
+    background: url("/cdn/site/homepage/poster-chingford-1080.jpg")
       50% 38% / cover no-repeat;
   }
 

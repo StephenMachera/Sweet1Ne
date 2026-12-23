@@ -14,10 +14,15 @@ declare global {
 }
 
 // Too large for the git repo (90MB+, GitHub flags anything over 50MB) —
-// they live in the Supabase storage bucket instead, served through its own
-// CDN with byte-range support for iPhone playback.
+// they live in the Supabase storage bucket instead. Live, they are fetched
+// through our own domain (nginx keeps a copy on disk, with byte-range support
+// for iPhone playback), so Supabase is hit once per file instead of once per
+// visitor. Local development has no nginx, so it goes to Supabase directly.
+// Because of the year-long cache, a replaced film needs a new ?v= below.
 const CDN_BASE =
-  "https://xqstowkptzyttfibyjhs.supabase.co/storage/v1/object/public/sweet1ne-storage/site/homepage";
+  process.env.NODE_ENV === "production"
+    ? "/cdn/site/homepage"
+    : "https://xqstowkptzyttfibyjhs.supabase.co/storage/v1/object/public/sweet1ne-storage/site/homepage";
 // v=web2 — the 13 October re-cut (only ~0:04–0:16 changed, same 64.3s
 // loop). Bumped from ching1 so the CDN/browser don't keep serving the old
 // cut under the same URL.
@@ -300,7 +305,7 @@ export default function Cinema() {
           loop
           playsInline
           disablePictureInPicture
-          preload="auto"
+          preload="metadata"
           poster={POSTER}
         />
 

@@ -35,6 +35,9 @@ services:
       # Certbot writes certificates here and nginx reads them.
       - ./certbot/conf:/etc/letsencrypt:ro
       - ./certbot/www:/var/www/certbot:ro
+      # The /cdn/ cache (Supabase Storage files). A named volume, so deploys and
+      # restarts don't throw away what was already downloaded.
+      - nginx_cache:/var/cache/nginx
     depends_on:
       - api
     networks:
@@ -51,6 +54,9 @@ services:
     entrypoint: >
       /bin/sh -c "trap exit TERM;
       while :; do certbot renew --quiet; sleep 12h & wait $${!}; done;"
+
+volumes:
+  nginx_cache:
 
 networks:
   sweet1ne:
