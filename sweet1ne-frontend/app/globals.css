@@ -9493,3 +9493,185 @@ details.qr-card > summary { cursor: pointer; font-weight: 600; color: var(--ivor
     animation: none;
   }
 }
+
+/* ===== QR menu dish cards =====================================================
+   A card that reads as a menu plate: a photo that fades into the card, a serif
+   name over a gold price, a framed "spec" strip (label pills + energy), a
+   short italic description and a full-width Add. Everything is built from the
+   --guest-* tokens, so it follows the light and dark themes. */
+.guest-card {
+  position: relative;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--guest-accent) 7%, var(--guest-card)) 0%, var(--guest-card) 55%);
+  border-color: color-mix(in srgb, var(--guest-accent) 32%, transparent);
+  box-shadow:
+    0 1px 0 color-mix(in srgb, var(--guest-accent) 20%, transparent) inset,
+    0 10px 28px -14px rgba(0, 0, 0, 0.55);
+  transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
+}
+[data-guest-theme="light"] .guest-card {
+  box-shadow: 0 1px 0 #fff inset, 0 8px 22px -14px rgba(120, 70, 20, 0.35);
+}
+@media (hover: hover) {
+  .guest-card:hover {
+    transform: translateY(-3px);
+    border-color: color-mix(in srgb, var(--guest-accent) 60%, transparent);
+    box-shadow:
+      0 1px 0 color-mix(in srgb, var(--guest-accent) 30%, transparent) inset,
+      0 18px 36px -16px color-mix(in srgb, var(--guest-accent) 45%, rgba(0, 0, 0, 0.6));
+  }
+  .guest-card:hover .guest-card-media img {
+    transform: scale(1.07);
+  }
+}
+.guest-card-media img {
+  transition: transform 0.6s ease;
+}
+/* The photo melts into the card instead of ending on a hard edge. */
+.guest-card-media::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 38%;
+  pointer-events: none;
+  background: linear-gradient(to top, var(--guest-card), transparent);
+  opacity: 0.85;
+}
+.guest-card-row .guest-card-media::after {
+  inset: 0 0 0 auto;
+  width: 30%;
+  height: auto;
+  background: linear-gradient(to left, var(--guest-card), transparent);
+}
+
+.guest-title {
+  font-family: var(--font-display);
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: 0.005em;
+}
+.guest-price {
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--guest-accent);
+}
+
+/* The framed strip: label pills on the left, energy pushed right. */
+.guest-spec {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: 0.7rem;
+  padding: 0.45rem;
+  border-radius: 0.8rem;
+  border: 1px solid color-mix(in srgb, var(--guest-accent) 30%, transparent);
+  background: color-mix(in srgb, var(--guest-accent) 7%, transparent);
+}
+.guest-pill {
+  --tone: var(--guest-accent);
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 0.22rem 0.6rem;
+  font-size: 0.62rem;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--tone);
+  border: 1px solid color-mix(in srgb, var(--tone) 55%, transparent);
+  background: color-mix(in srgb, var(--tone) 14%, transparent);
+}
+.guest-pill[data-tone="spicy"] { --tone: #ef6a55; }
+.guest-pill[data-tone="seafood"] { --tone: #5aaee8; }
+.guest-pill[data-tone="green"] { --tone: #4fc487; }
+.guest-pill[data-tone="alcohol"] { --tone: #a98bfa; }
+.guest-pill[data-tone="share"] { --tone: #e6a93a; }
+.guest-pill[data-tone="warn"] { --tone: #f08a3c; }
+.guest-pill[data-tone="offer"] {
+  color: var(--guest-accent-text);
+  background: var(--guest-accent);
+  border-color: var(--guest-accent);
+}
+[data-guest-theme="light"] .guest-pill[data-tone="spicy"] { --tone: #c9402c; }
+[data-guest-theme="light"] .guest-pill[data-tone="seafood"] { --tone: #1f78b8; }
+[data-guest-theme="light"] .guest-pill[data-tone="green"] { --tone: #208a55; }
+[data-guest-theme="light"] .guest-pill[data-tone="alcohol"] { --tone: #6d4bd1; }
+[data-guest-theme="light"] .guest-pill[data-tone="share"] { --tone: #a86f0a; }
+[data-guest-theme="light"] .guest-pill[data-tone="warn"] { --tone: #c25a0a; }
+
+.guest-energy {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  border-radius: 999px;
+  padding: 0.22rem 0.65rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--guest-accent);
+  border: 1px solid color-mix(in srgb, var(--guest-accent) 55%, transparent);
+  background: color-mix(in srgb, var(--guest-accent) 12%, transparent);
+}
+.guest-energy em {
+  font-style: normal;
+  font-size: 0.58rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  opacity: 0.75;
+}
+
+.guest-desc {
+  margin-top: 0.7rem;
+  font-style: italic;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: var(--guest-muted);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+
+.guest-add {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  border-radius: 0.8rem;
+  padding: 0.7rem 1rem;
+  font-size: 0.88rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: var(--guest-accent-text);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--guest-accent) 82%, #fff), var(--guest-accent) 45%, var(--guest-accent-dark));
+  box-shadow: 0 8px 18px -10px var(--guest-accent), 0 1px 0 rgba(255, 255, 255, 0.35) inset;
+  transition: transform 0.15s ease, filter 0.2s ease;
+}
+.guest-add:active { transform: scale(0.97); }
+@media (hover: hover) {
+  .guest-add:hover { filter: brightness(1.08); }
+}
+.guest-stepper {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-radius: 0.8rem;
+  padding: 0.25rem;
+  border: 1px solid color-mix(in srgb, var(--guest-accent) 55%, transparent);
+  background: color-mix(in srgb, var(--guest-accent) 10%, transparent);
+}
+@media (prefers-reduced-motion: reduce) {
+  .guest-card, .guest-card-media img, .guest-add { transition: none; }
+  .guest-card:hover { transform: none; }
+}

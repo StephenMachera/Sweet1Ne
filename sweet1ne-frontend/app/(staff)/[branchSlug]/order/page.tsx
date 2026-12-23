@@ -1011,12 +1011,12 @@ export default function GuestOrderPage({
                   return (
                     <li
                       key={item.id}
-                      className={`guest-card flex overflow-hidden rounded-2xl border bg-guest-card ${
-                        viewMode === "grid" ? "flex-col" : "flex-row"
-                      } ${discounted ? "border-guest-accent/60" : "border-guest-border"}`}
+                      className={`guest-card flex overflow-hidden rounded-2xl border ${
+                        viewMode === "grid" ? "flex-col" : "guest-card-row flex-row"
+                      } ${discounted ? "border-guest-accent/60" : ""}`}
                     >
                       <div
-                        className={`relative overflow-hidden bg-guest-elevated ${
+                        className={`guest-card-media relative overflow-hidden bg-guest-elevated ${
                           viewMode === "grid" ? "aspect-[4/3] w-full" : "min-h-[8.5rem] w-32 shrink-0 sm:w-40"
                         }`}
                       >
@@ -1031,7 +1031,7 @@ export default function GuestOrderPage({
                           <ItemThumb gallery={gallery} />
                         </button>
                         {discounted && (
-                          <span className="pointer-events-none absolute left-2 top-2 rounded-full bg-guest-accent px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-guest-accent-text">
+                          <span className="pointer-events-none absolute left-2 top-2 z-10 rounded-full bg-guest-accent px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-guest-accent-text">
                             Offer
                           </span>
                         )}
@@ -1040,7 +1040,7 @@ export default function GuestOrderPage({
                           onClick={() => toggleFavourite(item.id)}
                           aria-label={favourites.includes(item.id) ? `Remove ${item.title} from favourites` : `Add ${item.title} to favourites`}
                           aria-pressed={favourites.includes(item.id)}
-                          className={`absolute right-2 top-2 flex h-8 w-8 items-center justify-center rounded-full transition-colors ${
+                          className={`absolute right-2 top-2 z-10 flex h-8 w-8 items-center justify-center rounded-full transition-colors ${
                             favourites.includes(item.id)
                               ? "bg-guest-accent text-guest-accent-text"
                               : "bg-black/45 text-white"
@@ -1050,12 +1050,12 @@ export default function GuestOrderPage({
                         </button>
                       </div>
 
-                      <div className="flex min-w-0 flex-1 flex-col p-3">
-                        <h3 className="font-display text-[15px] font-semibold leading-snug">{item.title}</h3>
+                      <div className="flex min-w-0 flex-1 flex-col p-3.5">
+                        <h3 className="guest-title">{item.title}</h3>
 
                         {discounted ? (
                           <p className="mt-1 flex items-baseline gap-2">
-                            <span className="text-sm font-semibold tabular-nums text-guest-accent">
+                            <span className="guest-price">
                               {money.format(item.promo_price!)}
                             </span>
                             <span className="text-xs tabular-nums text-guest-muted line-through">
@@ -1063,54 +1063,43 @@ export default function GuestOrderPage({
                             </span>
                           </p>
                         ) : (
-                          <p className="mt-1 text-sm font-semibold tabular-nums text-guest-accent">
-                            {money.format(item.price)}
-                          </p>
-                        )}
-
-                        {item.description && (
-                          <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-guest-muted">
-                            {item.description}
-                          </p>
-                        )}
-                        {kcalText(item) && (
-                          <p className="mt-1 text-[11px] tabular-nums text-guest-muted">{kcalText(item)}</p>
+                          <p className="guest-price mt-1">{money.format(item.price)}</p>
                         )}
 
                         {(item.promo_titles.length > 0 ||
                           item.dietary_tags.length > 0 ||
-                          item.allergen_tags.length > 0) && (
-                          <div className="mt-2 flex flex-wrap gap-1">
+                          item.allergen_tags.length > 0 ||
+                          kcalText(item)) && (
+                          <div className="guest-spec">
                             {item.promo_titles.map((promoTitle) => (
-                              <span
-                                key={promoTitle}
-                                className="rounded-full bg-guest-accent px-2 py-0.5 text-[10px] font-medium text-guest-accent-text"
-                              >
+                              <span key={promoTitle} className="guest-pill" data-tone="offer">
                                 {promoTitle}
                               </span>
                             ))}
                             {item.dietary_tags.map((tag) => (
-                              <span
-                                key={tag}
-                                className="rounded-full bg-guest-elevated px-2 py-0.5 text-[10px] text-guest-muted"
-                              >
+                              <span key={tag} className="guest-pill" data-tone={tagTone(tag)}>
                                 {tag.replace(/_/g, " ")}
                               </span>
                             ))}
                             {item.allergen_tags.map((tag) => (
-                              <span
-                                key={tag}
-                                className="rounded-full bg-guest-accent-soft px-2 py-0.5 text-[10px] text-guest-accent"
-                              >
+                              <span key={tag} className="guest-pill" data-tone="warn">
                                 {tag.replace(/_/g, " ")}
                               </span>
                             ))}
+                            {kcalText(item) && (
+                              <span className="guest-energy">
+                                <em>Energy</em>
+                                {kcalText(item)}
+                              </span>
+                            )}
                           </div>
                         )}
 
-                        <div className="mt-auto pt-3">
+                        {item.description && <p className="guest-desc">{item.description}</p>}
+
+                        <div className="mt-auto pt-3.5">
                           {qty > 0 ? (
-                            <div className="flex items-center justify-between rounded-full border border-guest-border p-1">
+                            <div className="guest-stepper">
                               <button
                                 onClick={() => change(item.id, -1)}
                                 aria-label={`Remove one ${item.title}`}
@@ -1131,8 +1120,9 @@ export default function GuestOrderPage({
                             <button
                               onClick={() => change(item.id, 1)}
                               aria-label={`Add ${item.title}`}
-                              className="w-full rounded-full bg-guest-accent py-2 text-sm font-medium text-guest-accent-text"
+                              className="guest-add"
                             >
+                              <Plus size={16} strokeWidth={2.5} />
                               Add
                             </button>
                           )}
@@ -1218,14 +1208,9 @@ export default function GuestOrderPage({
             )}
           </aside>
         </div>
-        {(context?.allergen_notice || items.some((i) => i.calories != null)) && (
+        {context?.allergen_notice && (
           <div className="mt-8 rounded-xl border border-guest-border bg-guest-elevated px-4 py-3">
-            {context?.allergen_notice && <p className="text-sm text-guest-muted">{context.allergen_notice}</p>}
-            {items.some((i) => i.calories != null) && (
-              <p className={`text-xs text-guest-muted ${context?.allergen_notice ? "mt-2" : ""}`}>
-                Calories are per serving. A “≈” means an estimate.
-              </p>
-            )}
+            <p className="text-sm text-guest-muted">{context.allergen_notice}</p>
           </div>
         )}
       </main>
@@ -1559,6 +1544,17 @@ function ScrollArrow({ raised }: { raised: boolean }) {
 /** The card's photo. Cycles through every picture on its own (paused for
    guests who ask their phone to reduce motion); a dish with no photo yet
    gets a plate-and-cutlery placeholder instead of an empty box. */
+/** Which colour a dietary label wears on the card. */
+function tagTone(tag: string): string {
+  const t = tag.toLowerCase();
+  if (t.includes("spic")) return "spicy";
+  if (t.includes("sea") || t.includes("fish")) return "seafood";
+  if (t.includes("veg") || t.includes("plant")) return "green";
+  if (t.includes("alcohol")) return "alcohol";
+  if (t.includes("shar")) return "share";
+  return "default";
+}
+
 function ItemThumb({ gallery }: { gallery: string[]; title?: string }) {
   const [index, setIndex] = useState(0);
 
