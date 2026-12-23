@@ -21,6 +21,10 @@ services:
     restart: unless-stopped
     expose:
       - "3000"
+    volumes:
+      # Resized dish photos (next/image). Without this they are lost on every
+      # deploy and re-fetched from Supabase.
+      - web_image_cache:/app/.next/cache
     networks:
       - sweet1ne
 
@@ -57,6 +61,7 @@ services:
 
 volumes:
   nginx_cache:
+  web_image_cache:
 
 networks:
   sweet1ne:
